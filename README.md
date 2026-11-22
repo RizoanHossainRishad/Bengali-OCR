@@ -1,0 +1,510 @@
+# Synthetic_data: synthetic Bengali + English training data for PaddleOCR
+
+Generates **recognition crops** and **detection pages** and writes them in the exact label format PaddleOCR training uses. This
+project only generates data; it never trains or evaluates. The training project is the sibling `Paddle_OCR` (folder next to
+this one). The two share no code at import time: a finished run is copied over by `source\core\export_to_trainer.py`, and three
+files exist as identical copies in both projects (`source\utils\unicode_text.py`, `source\constants\shared_constants.py`,
+`source\core\selftest_labels.py`), guarded by `python -m source.core.selftest_shared`.
+
+**Contents:** 0 concepts and how the generator works, 1 install, 2 inputs and what to collect for 100,000+ samples, 3 choosing what to generate
+(recognition / detection / both, boxes on or off), 4 `check.py`, 5 every command, 6 run folder and manifest, 7 layout and file structure,
+8 `cfg_synth.yml` reference, 9 reference (fonts, corpus, noise, word units), 10 pitfalls.
+
+All commands below are **Windows PowerShell**, run from the project root (`Synthetic_data\`). Each command is marked
+**verified: ran** (executed during the 2026-11-18 session with these arguments; the shell lines `$env:...` and `.\.venv\...` were
+verified in PowerShell, long runs were executed from Git Bash with the same arguments) or **unverified: not run**.
+
+## Start here: who should read what
+
+This manual serves two readers. Pick your path; both use the same facts. Wording labels: **ran** = executed on this machine, **read** = taken from this project's code,
+**estimate** = extrapolated, not measured, **unverified** = not run.
+
+| You are | You want | Read, in this order |
+|---|---|---|
+| **New AI engineer** (new to OCR or to synthetic data) | to understand what the data is and run the generator safely | "Your first day" below -> **0 Concepts** -> 1 Install -> 2 Inputs -> 3 What to generate -> 4 `check.py` -> 5 Commands -> 7 File structure -> 8 Config reference -> 10 Pitfalls |
+| **Team lead / system planner** | capability, throughput, what inputs the team must supply, risks, decisions | **"Summary for team leads"** below, then 2.1 (inputs), 6 (manifest), 10 (pitfalls) |
+
+### Summary for team leads and system planners
+
+**What this is.** A reproducible generator of synthetic Bengali + English OCR training data for PaddleOCR: recognition crops (image + text) and detection pages
+(image + boxes + transcripts + corner coordinates), in the exact label formats the trainer reads. It never trains. The trainer is the sibling project `Paddle_OCR`.
+
+**Capability.**
+
+| Capability | State | Evidence |
+|---|---|---|
+| Recognition crops (line or word level) | working, 10,000 made and accepted by the trainer's data check | ran |
+| Detection pages with boxes, transcripts and 4 corner coordinates | working at small scale: 40 pages / 297 boxes with real fonts, 12-page runs in the self-test | ran; **not run at thousands of pages** |
+| Switch per model (`synth.stages`) and boxes on/off (`synth.det.boxes`) | working; boxes-off verified only in the self-test with stand-in fonts | ran (self-test) |
+| Format check before and after generation (`check.py`) | working | ran on both existing runs |
+| Reproducibility | every sample derives from `(seed, stage, split, index)`; 1 or many workers give identical files | ran (self-test) |
+| Safety | existing run folders and label files are never overwritten; the exporter verifies checksums and refuses to overwrite | ran (self-test) |
+
+**Throughput and size.** Measured: 10,000 crops in 26 s with 4 workers, 170 MB (about 17 KB per crop). **Estimates:** 100,000 crops about 4-5 minutes and 1.7 GB; one detection
+page about 150 KB, generation time per page not measured at scale. The bottleneck for 100,000+ samples is not compute but **text**: see below.
+
+**What the team must supply for 100,000+ samples** (details and formats in section 2.1).
+
+| Input | Today | Needed | Owner action |
+|---|---|---|---|
+| Text corpus | 19,716 usable lines (19,414 Bengali, 18 English, 284 mixed) | 50,000-100,000+ distinct lines, with real English and mixed lines | collect or license text; only train-split text, never dev / test page text |
+| Fonts | 278 usable fonts, 133 Bengali families | 10+ families is the minimum; already met | optional: add more families, English-only fonts |
+| Backgrounds | none (procedural paper-like backgrounds) | 20-200 real photos without text | optional, improves realism and detector robustness |
+
+At the current corpus a 100,000-sample run reuses each line about 3.9 times and English text repeats heavily; `check.py inputs --target 100000` reports this number for any corpus.
+
+**Quality gates.** `check.py inputs` (before), `check.py run` (after), the self-tests (62 checks, 67 with real fonts, plus label rules and project isolation), and the trainer's own
+`check_data`, which reads `manifest.json` and fails on a mismatch in normalization, dictionary hash or label checksums.
+
+**Risk register.**
+
+| Risk | Evidence | Mitigation / status |
+|---|---|---|
+| Synthetic-to-real gap | synthetic data cannot teach camera noise, handwriting, damaged paper, real typography | mix with real data in the trainer (`train_ratios`); never validate on synthetic data |
+| Font memorization | the model can learn the supplied fonts instead of letters | many families, family-balanced sampling; add more families |
+| Narrow English vocabulary | 490 English words available for mixing | add English / mixed corpus text |
+| Squeezed crops | 18 % of crops are wider than the recognizer input (320 px at height 48) | `max_squeeze` limits width; the trainer squeezes the rest; measure its effect |
+| Label-length limit | labels longer than about 30 code points cannot be aligned by the recognizer | enforced by the generator (`chars_max` 30) |
+| Test-set leakage | corpus text that appears in a test page would inflate scores | rule: only train-split text; `build_corpus` in the trainer enforces it for the shipped file |
+| Detection pages at scale unproven | only 40-page real-font run | run a few thousand pages and `check.py run` before relying on it |
+| Licences | fonts and corpus text come from third parties | owner checks each licence; nothing here downloads either |
+
+**Decisions needed from the team lead.**
+
+1. **Corpus source and licence** for English and mixed text (the main blocker for a good 100,000+ set).
+2. **Target sizes**: how many recognition crops and detection pages, and in what text mix (`text_mix`).
+3. **Line or word units**: `unit: line` (default, what the trainer currently uses) or `word` (one crop / box per word; selftested, no large run).
+4. **Whether to generate detection data now**: it only matters if the pretrained detector is judged insufficient on real pages.
+
+### Your first day (new engineer checklist)
+
+Run from `Synthetic_data\` in PowerShell with `$env:PYTHONUTF8 = "1"`. All steps are read-only except step 5, which overwrites only `source\output\_preview\rec.png`.
+
+| # | Do | Why | Verified |
+|---|---|---|---|
+| 1 | Read part 0 (concepts) | what a sample is and how it is made | - |
+| 2 | `.\.venv\Scripts\python.exe -m source.core.selftest_synth` | the generator passes its own checks | ran |
+| 3 | `.\.venv\Scripts\python.exe -m source.core.check inputs --target 100000` | learn what is in the input folders and what is missing | ran |
+| 4 | `.\.venv\Scripts\python.exe -m source.core.check run demo_full_v1` | see what a correct run looks like (it holds recognition crops and detection pages) | ran |
+| 5 | `.\.venv\Scripts\python.exe -m source.core.gen_synthetic --stage rec --preview 12`, then open `source\output\_preview\rec.png` | look at the samples before generating thousands | ran |
+| 6 | Open `source\output\demo_full_v1\det_train.txt` and one `det\images\...jpg` | see boxes, transcripts and coordinates for a page | - |
+| 7 | Read `cfg_synth.yml` next to its reference (section 8) | every knob before changing one | - |
+| 8 | Read section 10 (pitfalls) | mistakes already found | - |
+
+Beginner rules enforced by tools: a run never overwrites (use a new `--run-name`); `nukta_form` must match the trainer's `labels.nukta_form`; the `rec:` block in `cfg_synth.yml`
+is a hand-kept copy of the trainer's geometry; never put test-page text in the corpus.
+
+## 0. Concepts and how the generator works (engineer track: read this first)
+
+How to read this manual: part 0 explains what data the two OCR models need and how the generator makes it. Then 1 (install), 2 (what you must
+collect and where to put it, for 100,000+ samples), 3 (choosing what to generate: recognition, detection, boxes on/off), 4 (`check.py`), 5 (every
+command), 6 (run folder and manifest), 7 (file structure), 8 (configuration reference), 9 (reference), 10 (pitfalls). Labels: **read** = from the code
+of this project, **ran** = executed here, **estimate** = not measured.
+
+### 0.1 What the two models learn from
+
+PaddleOCR reads a page in two steps: a **detector** finds the text lines (needs pages with boxes), a **recognizer** reads one cropped line (needs
+crops with text). Each model has its own label file format (the concepts are explained in `Paddle_OCR\README_ocr_training.md`, part 0):
+
+| Model | Image | Label file line | Example (shortened) |
+|---|---|---|---|
+| Recognizer | a crop of one text line (or one word) | `<image path><TAB><text>` | `synthetic/run1/rec/images/0000/train_0000007.png<TAB>বাংলাদেশ ২০২৪` |
+| Detector | a page with several text blocks | `<image path><TAB>[{"transcription": "<text>", "points": [[x,y],[x,y],[x,y],[x,y]]}, ...]` | `synthetic/demo_full_v1/det/images/0000/train_0000000.jpg<TAB>[{"transcription": "is no pill", "points": [[150, 326], [396, 339], [393, 388], [148, 375]]}, ...]` (real line of the demo run, shortened) |
+
+`points` are the four corners of the box around one text line (or word, with `--unit word`) in pixel coordinates, starting at the top left and going clockwise;
+the box of a rotated block is tilted, as in the example. A box
+whose text is `###` is an "ignore this region" box (used for marks under 8 px). Image paths are relative to the trainer's data folder, which is why every
+path starts with the label prefix and the run name.
+
+### 0.2 How one sample is made (pipeline)
+
+```text
+ corpus line ----------------------------------------------------------------------------.
+ (or random numbers / random syllables)                                                    |
+        |  TextSampler: pick a kind (bengali / english / mixed / numeric / graphemes)     |
+        |  by text_mix weights, cut a random run of whole words (length chars_min..max)    |
+        v                                                                                 |
+ normalize_label  (one nukta form, no stray invisible marks)                              |
+        v                                                                                 |
+ FontBank.plan   choose a font family at random, then a weight; every code point of the   |
+                 text must be in that font (otherwise another font is tried)              |
+        v                                                                                 |
+ draw_mask       Pillow + raqm shapes Bengali conjuncts; result is an ink mask            |
+        v                                                                                 |
+ background + ink colour (procedural paper, or one of your background images)             |
+        v                                                                                 |
+ degrade         photometric noise only: blur, grain, JPEG, uneven light, ink bleed ...   |
+        v                                                                                 v
+ image file  +  label line (text for rec; polygons + text for det)  ->  rec_*.txt / det_*.txt  +  manifest.json
+```
+
+- **Recognition crops** (`make_rec`): one crop per sample. Text longer than `chars_max` or one that would need more than 40 CTC steps is rejected and
+  redrawn; a crop wider than the trainer's input aspect times `max_squeeze` loses its last word and is drawn again.
+- **Detection pages** (`make_det`): a page of random size gets 1-5 text blocks (each 1-6 lines, one size and one preferred font per block, left / centre / right
+  aligned, 70% of the blocks rotated by up to +-4 degrees), placed without overlap, plus 0-6 non-text lines, rectangles and ellipses that must NOT be
+  detected. Each box is the **tight ink box** of the drawn line (or word), computed from the rendered pixels, so it contains the headline and the marks
+  below the baseline. Rotating a block rotates its box corners the same way.
+- **Both kinds are made separately**: recognition crops are not cut out of the detection pages. They use the same corpus, fonts, normalization and noise code.
+- **Reproducible (read):** every sample is drawn from `random.Random("<seed>:<stage>:<split>:<index>:<attempt>")`, so one worker or many give
+  byte-identical files, and a rejected sample is retried with a new `attempt` (up to 10 times for recognition, 3 for detection).
+- **Train / validation split (read):** a corpus line goes to validation when `crc32(line) % 100 < val_percent` (default 2%), so the same line is never in
+  both. The synthetic validation files are a debugging signal only: never choose a checkpoint with them.
+- **Only photometric noise** is added to images, never geometric (rotation, perspective), because that would make the stored polygons wrong. The trainer adds
+  geometric augmentation itself at training time.
+
+### 0.3 What synthetic data can and cannot do
+
+It gives Bengali coverage (conjuncts, rare letters, vowel signs), font diversity, numeric and date formats and cheap detection pages, and it lets you test the
+whole pipeline before real data exists. It cannot teach real camera noise, handwriting, damaged paper or the typography of your real documents, and the model can
+memorize the fonts you supplied. Details and the two measured risks are in "Reference" below.
+
+## 1. Set up from an empty machine
+
+Needs: Windows 10/11 x64, Python 3.12 (3.12.3 was used), internet for the downloads below.
+
+```powershell
+# 1.1 venv                                                                 verified: ran
+python -m venv .venv
+# 1.2 pinned packages (pip freeze of the working venv, see requirements.txt)  verified: ran
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+# 1.3 UTF-8 mode (Bengali text through pipes and subprocesses)
+setx PYTHONUTF8 1           # unverified: not run (it changes your user environment; applies to NEW shells only)
+$env:PYTHONUTF8 = "1"        # same setting for the current shell; verified: ran
+```
+
+Activation is optional: every command below calls `.\.venv\Scripts\python.exe` directly. To activate anyway:
+`.\.venv\Scripts\Activate.ps1` (**unverified: not run**; if PowerShell blocks scripts use the direct path).
+
+### fribidi fix (required on Windows)
+
+The Pillow wheel bundles libraqm (Bengali conjunct shaping) but needs a FriBiDi DLL; without it
+`PIL.features.check("raqm")` is `False` and the generator refuses to run. Source: conda-forge package
+`fribidi-1.0.18-hfd05255_0` (win-64, 67,992 bytes), SHA-256 `beb4dad871f0e1fcfb088698ec08898bca9f4b0b385053aafafe4eee352654b5`.
+The DLL goes **inside the venv**, plus a `.pth` file that puts that folder on `PATH` at interpreter start. Both are needed: a
+venv's `python.exe` is a launcher for the base `python.exe`, so a DLL next to the venv's exe is not found, and
+`os.add_dll_directory` does not work for it (tested); plain `PATH` does.
+
+```powershell
+# verified: ran (in a throwaway venv, 2026-11-18)
+$work = Join-Path $env:TEMP "fribidi_dl"
+New-Item -ItemType Directory -Force $work | Out-Null
+Invoke-WebRequest "https://conda.anaconda.org/conda-forge/win-64/fribidi-1.0.18-hfd05255_0.conda" -OutFile "$work\fribidi.zip"
+if ((Get-FileHash "$work\fribidi.zip" -Algorithm SHA256).Hash.ToLower() -ne "beb4dad871f0e1fcfb088698ec08898bca9f4b0b385053aafafe4eee352654b5") { throw "SHA-256 mismatch: do not use this file" }
+Expand-Archive "$work\fribidi.zip" "$work\x" -Force
+tar -xf "$work\x\pkg-fribidi-1.0.18-hfd05255_0.tar.zst" -C $work Library/bin/fribidi-0.dll
+Copy-Item "$work\Library\bin\fribidi-0.dll" ".\.venv\Scripts\fribidi-0.dll"
+Set-Content -Path ".\.venv\Lib\site-packages\fribidi_path.pth" -Encoding ascii -Value 'import os, sys; os.environ["PATH"] = os.path.join(sys.prefix, "Scripts") + os.pathsep + os.environ.get("PATH", "")'
+.\.venv\Scripts\python.exe -c "from PIL import features; print(features.check('raqm'))"    # must print True
+```
+
+(`tar` is the Windows 11 built-in bsdtar, which reads `.zst`. The `.conda` file is a zip that holds a zstd-compressed tar.)
+
+## 2. Inputs
+
+| What | Where | Status |
+|---|---|---|
+| Fonts | `source\data\fonts\` (719 `.ttf`/`.otf` files copied from the old `bangla-fonts` collection; 278 pass the font policy) | present |
+| Corpus | `source\data\corpus\*.txt`, UTF-8, one line per corpus line | `hf_train_lines.txt` (19,873 lines) built by the **trainer's** `build_corpus.py` from HF **train** transcripts only (see `Paddle_OCR\README_ocr_training.md`). This file is the only thing that crosses between the projects |
+| Backgrounds | `source\data\backgrounds\` | optional; procedural backgrounds when absent |
+
+### 2.1 What to collect for 100,000+ samples, and where to put it
+
+You supply three kinds of raw material; the generator never modifies them. Put the files in these folders (paths come from `synth.fonts_dir`,
+`synth.corpus_dir`, `synth.backgrounds_dir` in `source\config\cfg_synth.yml`, so you can point them elsewhere):
+
+| What | Folder | Accepted format | How much for 100,000+ samples | Quality rules |
+|---|---|---|---|---|
+| **Text corpus** (the most important) | `source\data\corpus\` (any file name, subfolders searched) | `*.txt`, **UTF-8 without BOM**, one sentence or paragraph per line | roughly 50,000-100,000 distinct usable lines or more. Every line is reused about `samples x text share / lines` times; `check.py inputs --target N` computes it and warns above 5 | real Bengali sentences; English lines and natural mixed Bengali-English lines (names, addresses, brands); no markup, no `== headings ==` (dropped), no lines in other scripts (dropped), no copied dev/test page text (see below). Numbers, dates, money and random syllables are made by the generator, you need not supply them |
+| **Fonts** | `source\data\fonts\` (subfolders searched) | `.ttf` / `.otf` (not `.ttc`, not zip) | the more families the better: at least 10 Bengali families, 30+ is comfortable (now 278 usable fonts in 133 families) | must contain real Unicode Bengali **and** a Bengali shaping table; legacy ANSI/Bijoy fonts (SutonnyMJ, `... MJ`) are rejected even for English. Plain English fonts can go in `synth.latin_fonts_dir` (optional) |
+| **Backgrounds** (optional) | `source\data\backgrounds\` | `.png .jpg .jpeg .bmp .webp` | 20-200 real paper / wall / sign / screen photos | at least 640x480 (smaller ones are enlarged and blur); **no text in them**, because unlabeled text in a background teaches the detector that real text is background. Used for about 30% of the images; procedural backgrounds fill the rest |
+
+**Current state (read by `check.py inputs`):** corpus = one file, 19,716 usable distinct lines (19,414 Bengali, 18 English, 284 mixed), so 100,000 samples
+would reuse each line about 3.9 times and English would repeat heavily; the missing material is English and mixed text. Fonts are sufficient; no backgrounds yet.
+
+**Never put text from the locked test split into the corpus, and keep dev pages out of it as well.** The corpus file made by `build_corpus.py` uses train rows
+only; anything else you add must be checked against that rule by you, because a model that was trained on the text of a page it is later tested on gives
+meaningless scores.
+
+**Licences are yours to check**: nothing here downloads text or fonts for you.
+
+**Size and time.** Measured: 10,000 recognition crops took 26 s with 4 workers and 170 MB (about 17 KB per crop). **Estimates, not measured at that size:**
+100,000 crops about 4-5 minutes and 1.7 GB; one detection page about 150 KB, so 10,000 pages about 1.5 GB; time per page not measured at scale. The generation
+report (`generation_report.txt`) lists the seconds of the run.
+
+**Recipe for a 100,000-sample recognition set** (after filling the folders):
+
+```powershell
+.\.venv\Scripts\python.exe -m source.core.check inputs --target 100000                        # 1. are the inputs usable? (read-only)
+.\.venv\Scripts\python.exe -m source.core.gen_synthetic --stage rec --preview 12              # 2. look at source\output\_preview\rec.png
+.\.venv\Scripts\python.exe -m source.core.gen_synthetic --stage rec --rec-count 100000 --run-name rec100k_v1   # 3. generate
+.\.venv\Scripts\python.exe -m source.core.check run rec100k_v1                                # 4. is the output in the right format?
+.\.venv\Scripts\python.exe -m source.core.export_to_trainer --run rec100k_v1                  # 5. copy to Paddle_OCR (checksummed, never overwrites)
+```
+
+Steps 1 and 4 and the same commands for a 300 + 40 sample run were executed (**ran**); the 100,000-sample generation itself has **not** been run.
+
+## 3. Choosing what to generate: recognition, detection, boxes on or off
+
+Everything is switched in `cfg_synth.yml` (the command-line flags override it for one run):
+
+| Setting | Values | Effect |
+|---|---|---|
+| `synth.stages.rec` | `true` / `false` | make recognition crops: `rec_train.txt`, `rec_val.txt` |
+| `synth.stages.det` | `true` / `false` | make detection pages: `det_train.txt`, `det_val.txt`, `det_layout.jsonl` |
+| `synth.det.boxes` | `true` (default) / `false` | `true`: compute the 4 corner coordinates of every box and write them with its transcript (full PaddleOCR detection format). `false`: do not compute or write any coordinate; pages are drawn and each gets only its page transcript in `det_<split>_pages.txt` (`<image><TAB><JSON string>`, blocks ordered top to bottom) |
+| `synth.rec.count`, `synth.det.count` (+ `val_count`) | numbers | how many samples; `--rec-count`, `--det-count` override |
+
+| I want | `stages` | Command |
+|---|---|---|
+| data for the **recognizer** only | `{rec: true, det: false}` | `gen_synthetic --run-name X` (or `--stage rec`) |
+| data for the **detector** only, with boxes and transcripts | `{rec: false, det: true}`, `det.boxes: true` | `gen_synthetic --run-name X` (or `--stage det`) |
+| **both** models in one run (boxes + transcripts + coordinates for det, text crops for rec) | `{rec: true, det: true}` | `gen_synthetic --run-name X` (the default) |
+| detection pages **without** coordinates | `det.boxes: false` or `--no-boxes` | `gen_synthetic --stage det --no-boxes --run-name X` |
+
+A run with `det.boxes: false` is **not a detector training set** (`check.py` still accepts it as a valid page-transcript set, and the manifest records
+`det_boxes: false`). `--stage` on the command line always wins over `synth.stages`. Verified: the stage and boxes switches, both label formats, `check.py`
+on a boxes-on run (stand-in fonts, selftest) and a real-font run `demo_full_v1` (300 crops + 40 pages = 297 boxes train, with `det.boxes: true`); the
+boxes-off mode was run only inside the selftest, not with real fonts.
+
+Detection label example, from a real run (`source\output\demo_full_v1\det_train.txt`): one line is `synthetic/demo_full_v1/det/images/0000/train_0000000.jpg`
+followed by a TAB and a JSON list; every item has `"transcription"` (the text, or `###`) and `"points"` (four `[x, y]` corners).
+`--unit word` makes one box per word instead of per line (`--punct attach|split` decides what happens to the danda and quotes).
+
+## 4. Checking the data: `check.py`
+
+`source\core\check.py` is read-only (writes nothing, deletes nothing). Exit code 0 = no error, 1 = at least one error, 2 = it could not start.
+
+```powershell
+.\.venv\Scripts\python.exe -m source.core.check inputs [--target 100000]        # BEFORE generating
+.\.venv\Scripts\python.exe -m source.core.check run <run-name or folder> [--sample 2000] [--deep]   # AFTER generating
+```
+
+| Mode | What it checks |
+|---|---|
+| `inputs` | **Corpus:** every `*.txt` is valid UTF-8; counts usable, blank, duplicate, heading, no-letter and foreign-character lines; Bengali / English / mixed split; length percentiles; whether `text_mix` has text for every kind it weights; how many times each line would be reused for `--target` samples. **Fonts:** raqm present (Bengali shaping), how many fonts are usable, Bengali families, why others are rejected. **Backgrounds:** every image opens, large enough. **Disk:** space needed against space free. **Config:** `validate_cfg` problems |
+| `run` | `manifest.json` has every key; each label file matches its recorded checksum (an edited file fails); every line has a TAB, an image path that starts with `<prefix>/<run>/`, an image that exists and opens (a sample of `--sample` per file, all with `--deep`); **rec:** text is not empty, is normalized, is within `max_text_length` and fits the 40 CTC steps, crop height >= 8 px; **det:** valid JSON list, every box has non-empty `transcription` and at least 4 `[x, y]` points, non-zero size, inside the image; **pages:** the label is a JSON string; images listed twice; train/val text overlap; samples that failed all attempts |
+
+Warnings do not fail the check (for example crops under 8 px wide, which are legitimate single-letter crops; crops much wider than the recognizer input;
+text shared between train and validation; a corpus line reused more than 5 times). Findings on the existing data: `check run rec10k_v1` passes (2,000 of 10,000
+train crops and all 500 validation crops opened; warnings: one crop 6 px wide, 29 texts in both train and validation); `check inputs --target 100000` passes with the
+two English-text warnings above. After exporting, the trainer runs its own check (`Paddle_OCR` `check_data`), which also verifies the manifest.
+
+## 5. Every command, in order
+
+```powershell
+# 5.1 selftests (stand-in fonts; --real-fonts also uses the fonts above; selftest_synth has 62 checks, 67 with --real-fonts)   verified: ran (both)
+.\.venv\Scripts\python.exe -m source.core.selftest_synth
+.\.venv\Scripts\python.exe -m source.core.selftest_synth --real-fonts
+.\.venv\Scripts\python.exe -m source.core.selftest_labels          # exact label rules, 59 checks
+.\.venv\Scripts\python.exe -m source.core.selftest_shared          # needs the sibling Paddle_OCR folder
+
+# 5.2 are fonts and corpus usable? writes nothing                                               verified: ran
+.\.venv\Scripts\python.exe -m source.core.gen_synthetic --check-inputs
+
+# 5.2a stricter check of corpus, fonts, backgrounds, config and disk, with a reuse estimate for your target size; writes nothing   verified: ran
+.\.venv\Scripts\python.exe -m source.core.check inputs --target 100000
+
+# 5.3 look at every usable font (writes source\output\_preview\fonts_NN.png)                    unverified: not run in this layout (it overwrites the 11 font sheets in source\output\_preview)
+.\.venv\Scripts\python.exe -m source.core.gen_synthetic --font-sheet
+
+# 5.4 look at a contact sheet before generating (writes source\output\_preview\rec.png; overwritten each time)   verified: ran
+.\.venv\Scripts\python.exe -m source.core.gen_synthetic --stage rec --preview 12
+
+# 5.5 generate: 10,000 recognition lines, line mode, attach punctuation, no detection pages,
+#     labels <= 30 code points (synth.rec.chars_max), 500 synthetic val lines (default); ~30 s
+#     verified: ran (Git Bash, identical arguments; refuses to overwrite, so change --run-name to run it again)
+.\.venv\Scripts\python.exe -m source.core.gen_synthetic --stage rec --rec-count 10000 --unit line --punct attach --noise-level medium --run-name rec10k_v1
+
+# 5.5a recognition + detection (boxes, transcripts, coordinates) in one run: 300 crops + 40 pages      verified: ran (run name demo_full_v1)
+.\.venv\Scripts\python.exe -m source.core.gen_synthetic --rec-count 300 --det-count 40 --run-name demo_full_v1
+
+# 5.6 check a finished run against the PaddleOCR label formats; writes nothing                  verified: ran (rec10k_v1, demo_full_v1)
+.\.venv\Scripts\python.exe -m source.core.check run rec10k_v1
+
+# 5.6a manifest: read it; the trainer verifies it later (Paddle_OCR check_data)                verified: ran
+Get-Content .\source\output\rec10k_v1\manifest.json
+
+# 5.7 copy the run to the trainer (checksums, refuses to overwrite)    verified: ran (Git Bash, identical arguments)
+.\.venv\Scripts\python.exe -m source.core.export_to_trainer --run rec10k_v1
+```
+
+Which data a run makes (recognition, detection, both, with or without coordinates) is set in `cfg_synth.yml` and described in section 3;
+`--stage det --det-count 1000` makes detection pages only (**unverified at that size**: runs of 12 and 40 pages were verified). Word-level data: add `--unit word --punct split` or `--punct attach`
+(selftested, no large run).
+
+The notebook `source\core\make_synthetic_data.ipynb` does the same with settings in one cell. Its code cells were executed as a
+plain Python script (Jupyter is not installed), **unverified inside Jupyter**.
+
+## 6. Run folder and manifest
+
+Image paths inside the label files are `<synth.label_prefix>/<run>/...` (default prefix `synthetic`), so the run folder is copied to
+`Paddle_OCR\source\data\synthetic\<run>\` without rewriting any label. Every run writes `manifest.json`:
+
+| Field | Meaning |
+|---|---|
+| `normalization` | `nfc` or `precomposed` (the nukta form of ড় ঢ় য়); the trainer's `labels.nukta_form` must equal it |
+| `unit`, `punct`, `seed`, `generator_version` | how the data was made (`punct` is the word-level policy, `split` or `attach`) |
+| `stages`, `det_boxes` | which data the run holds (`rec`, `det`), and whether detection pages carry coordinates (`null` when there are no detection pages) |
+| `rec_geometry` | copy of the trainer's `rec.image_height/image_width/max_text_length` that the generator used |
+| `charset_size`, `charset_sha256` | characters of the recognition labels and a hash of the sorted set |
+| `dictionary_sha256` | SHA-256 of the trainer's `rec_dict.txt` if `synth.dictionary_path` is set, else `null`; the trainer fails on a mismatch |
+| `label_files_sha256` | checksum of every label file; `export_to_trainer.py` and `check_data.py` verify them |
+
+`export_to_trainer.py` verifies the manifest, the label checksums and that every image exists, copies to `<dest>.partial`,
+re-reads every file to compare checksums, writes `export_checksums.sha256`, and only then renames. It refuses to overwrite.
+
+## 7. Layout and file structure
+
+| Folder | What lives there |
+|---|---|
+| `source\config\cfg_synth.yml` | **the one file you edit**: generator settings (`synth:`), a copy of the trainer's recognition geometry (`rec:`), `paths.data_dir` |
+| `source\core\` | `gen_synthetic.py`, `make_synthetic_data.ipynb`, `export_to_trainer.py`, `selftest_synth.py`, `selftest_labels.py`, `selftest_shared.py` |
+| `source\utils\`, `source\constants\` | generator logic, shared copies, `fake_fonts` (self-test fixtures only) |
+| `source\data\` | inputs: `fonts\`, `corpus\`, `corpus_preview_check\` (throw-away corpus), optional `backgrounds\` |
+| `source\output\<run>\` | finished datasets: `rec\images`, `det\images`, label files, `meta_rec.tsv`, `det_layout.jsonl`, `generation_report.txt`, `manifest.json` |
+| `reports\` | self-test work folders |
+
+### File structure (what every script is for)
+
+```text
+Synthetic_data/
+  README.md                this manual          CLAUDE.md  rules for the coding assistant
+  requirements.txt         pinned venv (7 packages)        requirements-synth.txt  old unpinned list (redundant)
+  .venv/                   own Python environment (Pillow with raqm after the fribidi fix)
+  source/config/
+    cfg_synth.yml          THE file you edit: synth settings, rec: copy of the trainer's geometry, paths.data_dir
+  source/core/                         run as  python -m source.core.<name>
+    gen_synthetic.py       the generator: --check-inputs, --font-sheet, --preview N, --stage rec|det|all, --run-name
+    check.py               read-only format check: `inputs` before generating, `run <name>` after (section 4)
+    export_to_trainer.py   verified copy of a finished run into Paddle_OCR\source\data\synthetic\<run> (never overwrites)
+    make_synthetic_data.ipynb   same workflow with settings in one cell
+    selftest_synth.py      generator self-test (62 checks, 67 with --real-fonts)
+    selftest_labels.py     exact label rules (identical file in Paddle_OCR)        selftest_shared.py  shared files identical, no cross-project import
+  source/utils/            synth_text (corpus, text sampling), synth_render (drawing, noise, polygons), unicode_text (shared copy),
+                           common (paths, config), fake_fonts (self-test stand-in fonts only)
+  source/constants/        ocr_constants.py (generator limits, GENERATOR_VERSION), shared_constants.py (shared copy)
+  source/data/             INPUTS: fonts/ (719 files), corpus/hf_train_lines.txt, corpus_preview_check/ (throw-away), backgrounds/ (optional)
+  source/output/<run>/     FINAL datasets: rec/images, det/images, rec_*.txt, det_*.txt, meta_rec.tsv, det_layout.jsonl, generation_report.txt, manifest.json
+  source/output/_preview/  scratch pictures (rec.png, det.png, fonts_NN.png), overwritten by --preview / --font-sheet
+  reports/                 self-test work folders
+```
+
+`reports\` and `source\output\_preview\` are the only places a command overwrites or removes anything by design.
+
+## 8. `cfg_synth.yml` reference (every key)
+
+Paths are relative to the project root. Precedence: command-line flag > this file. Every key below lives under `synth:` unless a section is named.
+
+| Key | Meaning |
+|---|---|
+| `paths.data_dir` | image paths in label files are relative to this folder (`source/output`) |
+| `rec.image_height`, `rec.image_width`, `rec.max_text_length` (top-level `rec:`) | hand-kept **copy** of the trainer's recognition geometry (`Paddle_OCR` `cfg_train.yml`); decides the widest crop and is written into the manifest |
+| `output_root`, `run_name` | a run lands in `<output_root>/<run_name>/`; an existing folder is never reused (`--run-name`) |
+| `label_prefix` | prefix of every image path in the label files; the exporter copies the run to `<trainer data>/<prefix>/<run>/` |
+| `dictionary_path` | optional trainer `rec_dict.txt`; its hash goes into the manifest (null = not recorded) |
+| `fonts_dir`, `latin_fonts_dir`, `exclude_fonts`, `dedupe_fonts`, `require_shaping` | font inputs and filters (section 2.1); `exclude_fonts` drops fonts by name fragment |
+| `corpus_dir`, `max_corpus_lines`, `corpus_drop_foreign_chars`, `val_percent` | corpus input, cap on lines read, drop lines with characters outside the Bengali + ASCII + punctuation set, share of lines hashed into validation |
+| `backgrounds_dir` | optional background images |
+| `stages.rec`, `stages.det` | which data a run makes (section 3) |
+| `seed`, `workers` | reproducibility seed; parallel processes |
+| `nukta_form` | `nfc` or `precomposed`; **must equal** `labels.nukta_form` in the trainer's `cfg_train.yml` |
+| `layout` | `run` (label files inside the run folder, default) or `flat` (at the data root; not for the exporter) |
+| `unit` | `line` (one crop / box per text line) or `word` (one per word) |
+| `punct` | word unit only: `attach` (marks stay with their word, default) or `split` (marks are their own units; tiny ones become `###`) |
+| `word.punct_only_share` | with `split`: share of recognition crops that are one punctuation mark |
+| `text_mix` | relative weights of `bengali`, `english`, `mixed`, `numeric`, `graphemes` (random syllables, keep small) |
+| `rec.count`, `rec.val_count` | training and validation crops |
+| `rec.chars_min`, `rec.chars_max` | label length in code points; keep `chars_max` at about 30 (CTC limit) |
+| `rec.font_size` | pixel range of the font size |
+| `rec.max_squeeze` | widest crop kept, as a multiple of the recognizer input aspect (320/48) |
+| `rec.augment_prob`, `rec.noise_level` | share of crops degraded at all; `off`, `mild`, `medium`, `heavy` |
+| `det.count`, `det.val_count` | training and validation pages |
+| `det.boxes` | compute and write box coordinates (true) or page transcripts only (false), section 3 |
+| `det.image_width`, `det.image_height` | page size ranges |
+| `det.blocks`, `det.lines_per_block` | text blocks per page, lines per block |
+| `det.font_size` | pixel range; boxes under 8 px are ignored by detector training, so keep the minimum at 14 or more |
+| `det.chars_max` | longest text line on a page |
+| `det.max_rotation` | each block is rotated by a random angle within +-this many degrees (70% of blocks) |
+| `det.distractors` | non-text lines, rectangles and ellipses per page (not labeled) |
+| `det.augment_prob`, `det.noise_level` | as for recognition |
+
+## 9. Reference
+
+### Synthetic data: what it is for, and what it is not
+
+It is for **Bengali coverage** (conjuncts, rare letters and vowel signs), **font diversity**, **numeric fields**
+(dates, phone numbers, prices, ids in Bengali and ASCII digits), cheap **detection pages**, and for exercising the whole
+pipeline before real data exists. It cannot teach real camera noise, handwriting, damaged paper or the typography of your
+real documents. Two risks to manage: the model memorizes the fonts you supplied, and text content follows your corpus,
+so use a corpus close to your real documents.
+
+- **Fonts.** Set `synth.fonts_dir` (currently `source/data/fonts`, subfolders searched, hidden folders such as `.git` skipped).
+  Aim for 10 or more Bengali families. Each font is checked with `fontTools` and a test render:
+  it must contain every Bengali consonant, vowel sign, digit, hasanta and nukta, draw them as distinct non-blank glyphs,
+  and carry a Bengali shaping table (GSUB `bng2`/`beng`). Every line is drawn only with fonts that contain all its
+  code points, so a label never names a letter the picture shows as an empty box.
+  **Legacy ANSI/Bijoy fonts (SutonnyMJ and the many `... MJ` fonts) are rejected even for English**: they have no
+  Unicode Bengali, and their ASCII codes draw Bengali-shaped glyphs, which would put Bengali letters under an English
+  label (confirmed by rendering `Hello World 2024 Tk.` with them). Latin text is therefore drawn only with fonts that
+  also carry real Unicode Bengali, or with plain Latin fonts you put in `synth.latin_fonts_dir`.
+  Fonts are sampled **by family** (every family equally likely, then a random weight inside it), so a family shipped as
+  dozens of weight/width files (Noto) does not dominate. Byte-identical copies are kept once. `synth.exclude_fonts`
+  drops fonts by name fragment: use `--font-sheet` to look at every usable font, because a font can have all the glyphs
+  and still shape conjuncts badly. `.ttc` collections are skipped.
+- **Corpus.** UTF-8 `.txt`, one sentence or paragraph per line, any language mix (each line is classified by script).
+  Lines are hashed into train/val, so a line cannot appear in both. `synth.text_mix` sets the share of `bengali`,
+  `english`, `mixed` (always contains both scripts), `numeric` and `graphemes` (random syllables; not real language, keep it small).
+- **Amount.** `synth.rec.count` / `synth.det.count` (and `val_count`) in `cfg_synth.yml`, or `--rec-count` /
+  `--det-count`, or the settings cell of `make_synthetic_data.ipynb`. 10,000 and 20,000 are just numbers you type.
+- **Output.** Images in `source/output/<run>/{rec,det}/images/`, plus `meta_rec.tsv` (kind, fonts, size per crop),
+  `det_layout.jsonl` (which boxes share a line) and `generation_report.txt` (counts, label lengths, crop aspect ratios, font usage,
+  rare characters) and `manifest.json` in the run folder. Label files are in exactly the real-data format.
+  **Nothing is overwritten**: an existing run folder stops the run before any file is written.
+- **Augmentation / noise.** `noise_level` per stage: `off`, `mild` (light blur, grain, JPEG), `medium` (adds uneven
+  lighting, dust, ink bleed, faded print), `heavy` (strong blur/grain/JPEG, motion blur, shadows, speckles);
+  `augment_prob` is the share of images touched at all. These are photometric only, never geometric (a rotation would
+  invalidate detection polygons); PaddleOCR's own `RecAug`/`RecConAug` add geometry and colour changes at training time
+  (each branch has probability 0.4 in v3.7.0). Choose the level from your real images: clean scans `mild`, phone photos
+  or old print `heavy`; look at `--preview` for each.
+- **Reproducible.** Every sample derives from `(seed, stage, split, index)`; one worker or many gives byte-identical output.
+
+
+### Word-level units (`--unit word`, `synth.unit: word`)
+
+`unit: line` (default) makes one crop and one polygon per text line. `unit: word` makes one crop per word and one polygon
+per word. The polygon is the tight box around the **rendered ink** of that word, so it contains the headline (matra) and
+every mark below the baseline; this was checked on rendered pixels (30 pages with the real Bengali fonts: 0 ink pixels
+outside any polygon, no polygon without ink). Everything else is unchanged:
+font coverage per word, `normalize_label`, the hashed corpus split, no overwrites. `det_layout.jsonl` (run folder) records
+which words share a line, for `check_reading_order`.
+
+`--punct` decides what happens to the danda, comma, quotes and brackets around a word; **the default is `attach`**, the same
+default as `rebuild_page(punct="attach")` below (one constant, `DEFAULT_PUNCT`; the two settings mean different things: one decides
+what a crop or polygon contains, the other how recognized words are joined into text). `generation_report.txt` repeats this
+table with the numbers measured in that run:
+
+| | `attach` (default) | `split` |
+|---|---|---|
+| one unit is | the word alone; marks are separate units | a word with its marks ("দেশ।") |
+| detection | a mark polygon under 8 px on a side is written as `###` and ignored by DB training, so marks are never learned as text (measured on 28 pages: 54 of 70 punctuation polygons) | no tiny boxes |
+| recognition label | the same word has one label whatever follows it; a small share of crops (`synth.word.punct_only_share`) are a lone mark | word + mark must be read together |
+| page text | the danda must be reassembled by the reading-order helper, and only if the detector finds it | the danda arrives glued to its word |
+| main risk | at inference a detector box that absorbs a neighbouring danda gives the recognizer an input it never saw in training | the label vocabulary multiplies (word x mark) |
+
+What is not known: how often a trained detector's boxes absorb an adjacent danda. Run `eval_pages.py` once per policy on
+real pages to decide. Punctuation split off from a word is only the leading and trailing marks; marks inside a token
+(`3.14`, `১২/০৮/২০২৪`, `www.a.com`) stay. `%`, `৳`, `$`, `₹` stay attached to numbers.
+
+## 10. Things that bite you
+
+- **Squeezed crops.** A crop wider than `image_width/image_height` is shrunk horizontally by the trainer, which hurts Bengali most.
+  The generator never emits crops wider than `synth.rec.max_squeeze` times that aspect, computed from `rec:` in `cfg_synth.yml`
+  (measured in the 10k run: 18% of crops are wider than the 320 px input at height 48). That `rec:` block is a hand-kept copy of the
+  trainer's geometry; `check_data` warns when the manifest differs.
+- **CTC step limit.** The trainer pools recognition features to 40 time steps; a label needs `length + adjacent repeated characters`
+  steps, so keep `synth.rec.chars_max` at about 30 (the 10k run: longest label 30 code points, 35 CTC steps).
+- **Pillow without raqm** draws Bengali conjuncts wrongly; the generator refuses to run (see the fribidi fix).
+- **Corpus lines are printed lines**, not sentences: the HF transcripts break words at line ends with a hyphen, and English text is rare
+  (17 English and 281 mixed lines), so English words in the crops come from a small vocabulary (490 words).
+- **Status:** generator, its selftests and a 10,000-line run through `export_to_trainer.py` into the trainer's `check_data` were run
+  (Windows, 2026-11-18). The previews were looked at by the assistant, not yet by you.

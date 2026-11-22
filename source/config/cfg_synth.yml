@@ -1,0 +1,118 @@
+# =============================================================================
+# SYNTHETIC DATA CONFIG -- the one file to edit for the generator (python -m source.core.gen_synthetic).
+#
+# Paths are relative to this project's root (the folder that contains `source/`).
+# Inputs (fonts, corpus, backgrounds) are never modified; every run writes a NEW folder under source/output/<run>/.
+# Each run also writes manifest.json (normalization form, unit, punctuation policy, seed, generator version, charset hash,
+# dictionary hash). Paddle_OCR's check_data.py reads it and fails on a mismatch.
+# =============================================================================
+
+paths:
+  # Label files list image paths relative to data_dir. Runs live in source/output/<run>/, so data_dir is the output folder.
+  data_dir: source/output
+
+# Recognition input geometry of the TRAINER. This is a COPY of rec.image_width / rec.image_height / rec.max_text_length in
+# Paddle_OCR/source/config/cfg_train.yml (the two projects share no code, so the values are copied by hand). It decides how wide
+# a crop may be (max_squeeze) and how long a label may be. The values are written into manifest.json.
+rec:
+  image_height: 48
+  image_width: 320
+  max_text_length: 40
+
+# =============================================================================
+# SYNTHETIC DATA (python -m source.core.gen_synthetic). Inputs are never modified; output goes to a NEW folder.
+# =============================================================================
+synth:
+  output_root: source/output           # must be inside paths.data_dir; a run lands in <output_root>/<run_name>/
+  run_name: synth_v1                   # an existing folder is never reused (use --run-name for another run)
+  # Prefix put in front of every image path inside the label files. export_to_trainer.py copies a run to
+  # Paddle_OCR/source/data/<label_prefix>/<run_name>/, so the paths stay valid relative to the trainer's data_dir unchanged.
+  label_prefix: synthetic
+  # Optional: the trainer's recognition dictionary (Paddle_OCR/source/data/rec_dict.txt). When set, its SHA-256 goes into
+  # manifest.json and check_data.py fails if the trainer's dictionary differs. null = not recorded.
+  dictionary_path: null
+  # .ttf/.otf files (719 copied from the old Paddle_OCR/bangla-fonts collection), subfolders searched, hidden folders skipped.
+  fonts_dir: source/data/fonts
+  # Optional folder of plain Latin fonts (Arial-like). Fonts in fonts_dir are trusted for Latin ONLY if they also carry
+  # real Unicode Bengali; legacy ANSI/Bijoy fonts (SutonnyMJ and friends) draw Bengali shapes on ASCII codes and are rejected.
+  latin_fonts_dir: null
+  # Name fragments (case-insensitive) of fonts to drop. This list comes from looking at every page of --font-sheet for the
+  # fonts in bangla-fonts/: conjuncts visibly broken (Mitra, Upohar 56, Khooai, Mogrha, Niladri Russian, Rassel Monohar,
+  # Kumarkhali, Buriganga with stray dots), no headline (Matrahin) or purely decorative (3D, BloodDrip, HardStroke,
+  # Director, Ador Noakhali, calligraphic *OMJ fonts). It is a judgement call: edit freely, then re-check with --font-sheet.
+  exclude_fonts: ["3D", "BloodDrip", "HardStroke", "Mitra", "Khooai", "Mogrha", "Kumarkhali", "Upohar", "Niladri Russian",
+                  "Rassel", "Buriganga", "Matrahin", "Keertankhula", "Kopotaksha", "Ichamoti", "Ekushey Kolom",
+                  "Ekushey Ananta", "Pinkiy", "Director", "Jannat", "Urboshi", "Teesta", "Sushree OMJ", "Ador Noakhali",
+                  "Chandrabati"]
+  dedupe_fonts: true                   # keep one copy of byte-identical font files
+  corpus_dir: source/data/corpus       # YOU provide *.txt, UTF-8, one sentence per line, any mix of languages
+  backgrounds_dir: source/data/backgrounds   # optional photos/scans of paper, walls, signs; missing folder = procedural only
+  # Which data a run makes. Switch either one off to make data for ONE model only (the --stage flag overrides this).
+  #   rec: true  -> recognition crops: rec_train.txt / rec_val.txt, lines "<image>\t<text>"           (trains the recognizer)
+  #   det: true  -> detection pages:   det_train.txt / det_val.txt, lines "<image>\t[{transcription, points}, ...]" (trains the detector;
+  #                 each box carries its transcript and its 4 corner coordinates, the PaddleOCR detection format)
+  # Both true = one run gives a complete data set for both models (images of the two kinds are separate files).
+  stages: {rec: true, det: true}
+  seed: 2024                           # every sample is derived from (seed, stage, split, index): runs are reproducible
+  workers: 4                           # parallel processes; each loads the font list, the corpus is shared
+  nukta_form: nfc                      # nfc | precomposed. MUST match labels.nukta_form in Paddle_OCR cfg_train.yml (check_data.py enforces it through manifest.json)
+  require_shaping: true                # only use Bengali fonts that carry Bengali GSUB tables (conjuncts form correctly)
+  # layout: run  -> label files are written inside the run folder (<output_root>/<run_name>/rec_train.txt ...) (default)
+  #         flat -> label files are written at the data root (<data_dir>/rec_train.txt, ...). Not useful with
+  #                 export_to_trainer.py, which copies whole run folders; kept for completeness.
+  #         Images always stay in the run folder.
+  layout: run
+  # unit: what one crop (rec) or one polygon (det) contains.
+  #   line  a whole text line (default; the original behaviour)
+  #   word  one word per crop and one polygon per word. The polygon is the tight INK box, so it includes the headline
+  #         (matra) and every mark below the baseline. det_layout.jsonl (run folder) records which words share a line.
+  unit: line
+  # punct (word unit only): what happens to the danda, comma, quotes and brackets around a word.
+  #   attach  (default) marks stay inside their word's crop and polygon ("দেশ।")
+  #   split   marks are separate units: a word crop never contains them; a mark polygon under 8 px is written as '###'
+  # Trade-offs are written into generation_report.txt together with the numbers measured in that run.
+  punct: attach
+  word:
+    punct_only_share: 0.03   # only with punct: split. Share of rec crops that are one punctuation mark; 0 = never
+  # noise_level presets (photometric only; PaddleOCR RecAug/RecConAug add geometry/colour augmentation at train time):
+  #   mild   light blur, grain, JPEG                                  | use when real images are clean scans
+  #   medium + uneven lighting, dust, ink bleed, faded print (rare)   | default
+  #   heavy  strong blur/grain/JPEG, motion blur, shadows, speckles   | use for phone photos, old or damaged print
+  max_corpus_lines: 1000000            # cap on corpus lines read (memory)
+  # Drop corpus lines containing characters outside the Bengali block + printable ASCII + common punctuation. Foreign
+  # names in Wikipedia-style text carry Arabic/Georgian/CJK letters that would become unlearnable dictionary classes.
+  corpus_drop_foreign_chars: true
+  val_percent: 2                       # % of corpus lines hashed into the synthetic val split (disjoint from train text)
+  # Relative weights of text kinds. bengali/english/mixed need corpus lines; numeric and graphemes need nothing.
+  # "graphemes" is random syllables, not real language: it only guarantees rare conjuncts appear. Keep it small.
+  text_mix: {bengali: 0.40, english: 0.15, mixed: 0.20, numeric: 0.20, graphemes: 0.05}
+
+  rec:                                 # recognition line crops
+    count: 20000
+    val_count: 500                     # synthetic val: a debugging signal only, never pick checkpoints with it
+    chars_min: 1                       # label length range in code points (target; a crop may end up shorter)
+    chars_max: 30                      # keep <= rec.max_text_length - 5 (hard CTC limit is 40 time steps)
+    font_size: [24, 64]                # px; crop height follows font size plus padding
+    max_squeeze: 1.25                  # keep crops up to this factor wider than the rec input aspect (width/height)
+    augment_prob: 0.7                  # chance that an image is degraded at all (0 = every crop stays clean)
+    noise_level: medium                # off | mild | medium | heavy: how many degradations fire and how strong (see below)
+
+  det:                                 # detection pages (several text blocks + clutter, polygons as labels)
+    count: 1000
+    val_count: 50
+    # true  (default): compute every box (4 corner points) and its transcript, write det_*.txt in the PaddleOCR detection format
+    #                  and det_layout.jsonl. This is what detector training needs.
+    # false: do NOT compute or write any coordinates. Pages are still drawn, and each gets only its page transcript in
+    #        det_<split>_pages.txt ("<image>\t<JSON string>"; blocks ordered top to bottom). Not usable for detector training;
+    #        it is for page-level evaluation (eval_pages-style) or when you only want page images. --boxes / --no-boxes override.
+    boxes: true
+    image_width: [640, 1280]
+    image_height: [480, 960]
+    blocks: [1, 5]                     # text blocks per page
+    lines_per_block: [1, 6]
+    font_size: [18, 56]                # px; boxes under 8 px are ignored by DB training, so do not go lower
+    chars_max: 45
+    max_rotation: 4.0                  # degrees, each block rotated by a random angle in [-x, x] (70% of blocks)
+    distractors: [0, 6]                # non-text lines/rectangles/ellipses per page (no label)
+    augment_prob: 0.7
+    noise_level: medium                # off | mild | medium | heavy

@@ -1,0 +1,16 @@
+# Python dependencies of the Synthetic_data project. NOTHING here is installed automatically.
+# For now the project borrows the training project's venv (H:\paddleOCR\Paddle_OCR\.venv); see README.md.
+#
+#   Pillow    - image drawing. Must be built with raqm/HarfBuzz layout, otherwise Bengali conjuncts are drawn wrongly.
+#               Check: python -c "from PIL import features; print(features.check('raqm'))"
+#               Windows wheels need a FriBiDi DLL on PATH (see CLAUDE.md: fribidi fix); the generator refuses to run without raqm.
+#   fonttools - reads each font's character map and GSUB tables so fonts that would draw "tofu" boxes or fail to form Bengali
+#               conjuncts are rejected before they can produce wrongly labelled images.
+#   numpy     - noise, gradients, geometry.
+#   PyYAML    - config files.
+#   tqdm      - progress bars (optional but used when present).
+Pillow
+fonttools
+numpy
+PyYAML
+tqdm

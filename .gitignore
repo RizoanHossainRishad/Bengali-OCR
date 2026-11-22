@@ -1,0 +1,18 @@
+__pycache__/
+*.py[codz]
+.venv/
+source/output/
+source/data/
+reports/
+
+# --- never push (added when the repo was created) ---
+# inputs you collect yourself (fonts, corpus, backgrounds) and everything generated: see README section 2.1
+source/data/
+source/output/
+# environments, secrets, editor files, logs
+.env
+.vscode/
+*.log
+.ipynb_checkpoints/
+# assistant rules, kept out of the repo like in the sibling project
+CLAUDE.md

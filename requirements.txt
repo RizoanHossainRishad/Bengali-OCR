@@ -1,0 +1,15 @@
+# Synthetic_data: pinned packages of the generator's virtual environment (pip freeze of .venv, 2026-11-18).
+# Python 3.12.3 (Windows x64). Create the venv first, then install with:
+#     python -m venv .venv
+#     .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+# Install order: 1) this file  2) the fribidi DLL fix (README.md, "fribidi fix")  3) check that
+# `python -c "from PIL import features; print(features.check('raqm'))"` prints True.
+# Not recordable here (see README.md): the fribidi DLL and the .pth file that puts it on PATH.
+# pyarrow is not imported by the generator; it is kept on request (the trainer's export_hf_pages.py uses it).
+colorama==0.4.6
+fonttools==4.68.0
+numpy==2.3.5
+pillow==12.1.0
+pyarrow==26.0.1
+PyYAML==6.0.2
+tqdm==4.70.1
