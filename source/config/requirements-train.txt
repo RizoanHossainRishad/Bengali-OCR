@@ -1,0 +1,44 @@
+# Python dependencies for training with PaddleOCR v3.7.0 + the scripts in this folder.
+# NOTHING here is installed automatically. Check with ./source/core/setup_check.sh, then install yourself.
+#
+# 1) PaddlePaddle (GPU build) is NOT listed below because its wheel index depends on your CUDA setup.
+#    PaddleOCR's own install guide (docs/version3.x/paddlepaddle_installation.en.md, tag v3.7.0) shows:
+#      python -m pip install paddlepaddle-gpu==3.2.0 -i https://www.paddlepaddle.org.cn/packages/stable/cu126/
+#    (cu118 is the other index named in that guide). Pick one that matches your driver; I have not run either.
+#
+# 2) The authoritative list is <PaddleOCR checkout>/requirements.txt:
+#      python -m pip install -r <PaddleOCR checkout>/requirements.txt
+#    The lines below mirror that file as of v3.7.0 so the environment is documented in this workspace.
+shapely
+scikit-image
+pyclipper
+lmdb
+tqdm
+numpy
+rapidfuzz
+opencv-python
+opencv-contrib-python
+cython
+Pillow
+pyyaml
+requests
+albumentations
+albucore
+packaging
+#
+# Inference only (source/services/infer_pipeline.py), NOT needed for training:
+#   paddleocr==3.7.0   - official det+rec pipeline class that loads the exported models (same version as the
+#                        training checkout; it is the only supported way I found in the docs to run custom
+#                        exported models, and needs PaddlePaddle installed first). Not run on this machine.
+#
+# Dependencies of the scripts in this project (justification, one line each):
+#   pyyaml  - source/core/train.py and check_data.py read and write YAML (already required by PaddleOCR)
+#   Pillow  - check_data.py and infer_pipeline.py read image sizes, draw visualizations (already required by PaddleOCR)
+#   (fonttools and Pillow-with-raqm are needed only by the Synthetic_data project; see its requirements-synth.txt)
+#   rapidfuzz - source/utils/text_metrics.py (CER/WER edit distance for eval_pages.py); already required by PaddleOCR.
+#               Without it a slow pure-Python fallback is used.
+#   det tools (viz_det.py, eval_det.py, import_ppocrlabel.py) add NO dependency: numpy + Pillow only; shapely/OpenCV are not used.
+#   pyarrow   - ONLY for source/core/export_hf_pages.py (reads the downloaded parquet file; no `datasets` package needed).
+#               Not needed for training.
+#   The data generator (fonttools, Pillow with raqm) lives in the Synthetic_data project and has its own requirements-synth.txt.
+#   No other third-party packages are used by the wrappers.

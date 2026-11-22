@@ -1,0 +1,151 @@
+# =============================================================================
+# MASTER TRAINING CONFIG  --  the one file to edit for every training knob.
+#
+# source/core/train.py reads this file, applies it on top of the structural templates
+# (cfg_det.yml / cfg_rec.yml in this folder, derived from the official PP-OCRv5 configs) and
+# writes a fully rendered PaddleOCR config to <output_root>/<run>/rendered_config.yml.
+#
+# Precedence (highest first):  command-line flag  >  this file  >  template.
+# Paths are relative to the workspace root (the folder that contains `source/`).
+# Sized for a single 8 GB GPU (RTX 3060 Ti class). Run probe_batch_size.py on the
+# training machine before long runs; the batch sizes below are conservative guesses.
+# =============================================================================
+
+paths:
+  # Folder that contains tools/train.py (a PaddleOCR checkout, tag v3.7.0, git-ignored, never modified).
+  # Overridden by --paddleocr-dir, then by the PADDLEOCR_DIR environment variable.
+  paddleocr_dir: source/core/PaddleOCR
+  # Image paths inside the label files are resolved relative to data_dir.
+  data_dir: source/data
+  # ONLY per-run folders live here: <output_root>/<run>/ (det, rec, smoke_*) holds checkpoints, logs, the rendered config and
+  # that run's exported inference model in <output_root>/<run>/inference/.
+  output_root: source/models
+  # Everything else that is produced: data checks, evaluations (eval_pages/, eval_det/), probe logs, label QA, pictures,
+  # self-test work folders. Relative to the project root, outside source/.
+  reports_root: reports
+  # Official pretrained weights and official inference models (e.g. pretrained/PP-OCRv5_mobile_det_infer/).
+  pretrained_dir: pretrained
+
+# Label conventions. Every label (real or synthetic) must follow ONE normalization form; see unicode_text.normalize_label.
+# check_data.py compares this value with manifest.json of every synthetic run and fails on a mismatch.
+labels:
+  nukta_form: nfc   # nfc: ড় ঢ় য় = base letter + U+09BC (default) | precomposed: single code points U+09DC U+09DD U+09DF
+
+runtime:
+  gpu: 0            # exported as CUDA_VISIBLE_DEVICES; training runs on exactly one GPU
+  seed: 1024        # Global.seed (python, numpy and paddle RNGs)
+
+# -----------------------------------------------------------------------------
+# Mixed precision. Applied per stage below.
+# -----------------------------------------------------------------------------
+amp:
+  level: O2                    # O1 or O2 (the only level used by official configs is O2)
+  scale_loss: 1024.0           # initial loss scale (my choice, not an official value)
+  dynamic_loss_scaling: true   # (my choice) protects fp16 gradients from underflow
+  # If the loss becomes nan/inf with AMP on, set the stage's `use_amp: false` and rerun.
+
+# =============================================================================
+# DETECTION (DB, PP-OCRv5 mobile)
+# =============================================================================
+det:
+  template: cfg_det.yml
+  train_labels: [source/data/det_train.txt]
+  val_labels: [source/data/det_val.txt]
+  # Optional per-file sampling fraction, parallel to train_labels (null = 1.0 for every file). Each value must be
+  # <= 1.0: PaddleOCR draws that fraction of the file at random and redraws it EVERY epoch
+  # (SimpleDataSet.get_image_info_list, tools/program.py), so a large synthetic file can be thinned to a chosen
+  # share of an epoch. Example: real 4,000 lines + synthetic 40,000 lines, ratios [1.0, 0.1] = 1:1 mix per epoch.
+  train_ratios: null
+
+  # Start from the full PP-OCRv5 mobile detector (script-agnostic, recommended for fine-tuning).
+  # Accepts a URL, a local path with or without ".pdparams", or null to train from scratch.
+  pretrained: https://paddle-model-ecology.bj.bcebos.com/paddlex/official_pretrained_model/PP-OCRv5_mobile_det_pretrained.pdparams
+
+  epochs: 100
+  batch_size: 8                # per card; the training crop is fixed, so memory is predictable
+  num_workers: 4               # DataLoader worker processes for training
+  eval_num_workers: 2
+  lr: 0.001                    # official value (written for 8 cards x batch 8); lower it first if loss diverges
+  warmup_epochs: 2
+  use_amp: false               # no official PP-OCRv5 det config enables AMP, so it defaults off
+
+  # --- evaluation / checkpointing ---------------------------------------------------
+  eval_every_steps: 500        # run validation every N iterations (after eval_start_step)
+  eval_start_step: 0
+  eval_every_epochs: null      # if set, replaces eval_every_steps (validate every N epochs)
+  print_every_steps: 20        # log a training line every N iterations
+  save_epoch_step: 10          # also keep a full snapshot iter_epoch_<N> every N epochs
+                               # (best_accuracy and latest are always written; raise this to save disk)
+
+  # --- input size -------------------------------------------------------------------
+  # Training: random crops of this size are cut from randomly rescaled images (scale 0.5x-3x).
+  train_crop_size: 640
+  # Validation: images are resized so the SHORT side is at least this many pixels
+  # (limit_type=min) or the LONG side is at most this many (limit_type=max).
+  # Trade-off: a larger value keeps small Bengali marks (matra, diacritics) visible and
+  # raises recall, but costs memory and time; "max" with a small value shrinks big scans
+  # and can erase fine marks. Keep this close to the scale the model sees in training.
+  eval_limit_side_len: 736
+  eval_limit_type: min
+
+# =============================================================================
+# RECOGNITION (SVTR_LCNet, PP-OCRv5 mobile)
+# =============================================================================
+rec:
+  template: cfg_rec.yml
+  # Currently the synthetic run rec10k_v1 (exported from Synthetic_data). It has no real validation data yet: its val file is a
+  # debugging signal only, never use it to pick checkpoints. Replace with real labels when they exist.
+  train_labels: [source/data/synthetic/rec10k_v1/rec_train.txt]
+  val_labels: [source/data/synthetic/rec10k_v1/rec_val.txt]
+  train_ratios: null           # same meaning as in det: list parallel to train_labels, each in (0, 1], or null
+  dict_path: source/data/rec_dict.txt   # built by: python -m source.core.check_data --build-dict
+  use_space_char: true         # appends " " to the dictionary
+
+  # Recommendation (NOT a verified best): the Devanagari PP-OCRv5 model. Bengali and Devanagari are
+  # both Indic abugidas that draw a connecting headline and use stacked vowel signs, so the backbone
+  # features should transfer better than from the Chinese/English model. No official Bengali model exists.
+  # The output layers (CTC + NRTR heads) will NOT load because the dictionary size differs.
+  # train.py/PaddleOCR logs "shape ... not matched" for them and trains them from random init.
+  # That is expected. Alternative: PP-OCRv5_mobile_rec_pretrained.pdparams (general model).
+  pretrained: https://paddle-model-ecology.bj.bcebos.com/paddlex/official_pretrained_model/devanagari_PP-OCRv5_mobile_rec_pretrained.pdparams
+
+  epochs: 30
+  batch_size: 32               # batch at the SMALLEST training scale (height 32); see note below
+  eval_batch_size: 64
+  num_workers: 2               # low on purpose: this machine has about 16 GB RAM and little free commit charge
+  eval_num_workers: 2
+  lr: 0.0005                  # official value (8 cards x 128); lower it if fine-tuning is unstable
+  warmup_epochs: 5
+  use_amp: true                # official v4 ampO2 rec config uses O2; unverified for v5 -> check the smoke run
+  # NOTE on memory: the sampler keeps (batch x width x height) constant across scales, i.e. batch_size
+  # is divided by the height ratio: heights 32/48/64 give batches of 64/42/32. Widening the image
+  # (image_width) increases pixels per batch, so lower batch_size when you widen.
+
+  # --- evaluation / checkpointing ---------------------------------------------------
+  eval_every_steps: 500
+  eval_start_step: 0
+  eval_every_epochs: null
+  print_every_steps: 10
+  save_epoch_step: 10
+
+  # --- text / image geometry --------------------------------------------------------
+  # max_text_length counts Unicode CODE POINTS (a Bengali conjunct is several). PaddleOCR silently DROPS
+  # any training line longer than max_text_length (the NRTR head drops lines of length >= max_text_length - 1).
+  # Separately, in training mode the PPLCNetV3 backbone pools the feature map to a fixed 40 time steps
+  # (ppocr/modeling/backbones/rec_lcnetv3.py), whatever image_width is. CTC needs at least
+  # length + (number of adjacent repeated characters) time steps, so lines needing > 40 cannot be
+  # aligned. check_data.py counts both problems exactly. Keep lines short (about <= 35 code points).
+  max_text_length: 40
+  image_height: 48
+  image_width: 320             # must be a multiple of 8. 320 = 8 px per CTC step (what the pretrained weights saw)
+  train_heights: [32, 48, 64]  # multi-scale training heights; must be multiples of 16
+
+# =============================================================================
+# SMOKE TEST (train.py --smoke): tiny subset, a few dozen iterations, separate output folder.
+# =============================================================================
+smoke:
+  train_samples: 128
+  val_samples: 32
+  epochs: 3
+  batch_size: 8
+  eval_every_steps: 10

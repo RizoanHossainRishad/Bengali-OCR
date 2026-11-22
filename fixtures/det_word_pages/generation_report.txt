@@ -1,0 +1,101 @@
+synthetic data run 'dt'  seed=2024  nukta_form=nfc  layout=run  unit=word  punct=attach
+fonts: 4 usable (3 Bengali-capable) from H:\paddleOCR\Synthetic_data\reports\selftest\fixtures\data\fonts
+corpus: 3 file(s) train {'bengali': 40, 'english': 10, 'mixed': 10} val {'bengali': 5, 'english': 5, 'mixed': 0}
+synth config used:
+backgrounds_dir: H:\paddleOCR\Synthetic_data\reports\selftest\fixtures\data\backgrounds
+corpus_dir: H:\paddleOCR\Synthetic_data\reports\selftest\fixtures\data\corpus
+corpus_drop_foreign_chars: true
+dedupe_fonts: true
+det:
+  augment_prob: 0.7
+  blocks:
+  - 1
+  - 5
+  chars_max: 45
+  count: 30
+  distractors:
+  - 0
+  - 6
+  font_size:
+  - 18
+  - 56
+  image_height:
+  - 480
+  - 960
+  image_width:
+  - 640
+  - 1280
+  lines_per_block:
+  - 1
+  - 6
+  max_rotation: 4.0
+  noise_level: medium
+  val_count: 0
+dictionary_path: null
+exclude_fonts: []
+fonts_dir: H:\paddleOCR\Synthetic_data\reports\selftest\fixtures\data\fonts
+label_prefix: ''
+latin_fonts_dir: null
+layout: run
+max_corpus_lines: 1000000
+nukta_form: nfc
+output_root: H:\paddleOCR\Synthetic_data\reports\selftest\fixtures\data\synthetic
+punct: attach
+rec:
+  augment_prob: 0.7
+  chars_max: 30
+  chars_min: 1
+  count: 60
+  font_size:
+  - 24
+  - 64
+  max_squeeze: 1.25
+  noise_level: medium
+  val_count: 10
+  max_aspect: 8.333333333333334
+require_shaping: true
+run_name: synth_v1
+seed: 2024
+text_mix:
+  bengali: 0.4
+  english: 0.15
+  graphemes: 0.05
+  mixed: 0.2
+  numeric: 0.2
+unit: word
+val_percent: 30
+word:
+  punct_only_share: 0.03
+workers: 2
+
+
+=== DET ===
+requested: train 30 + val 0; produced: 30; samples that failed all attempts: 0
+internal rejections (a retry followed each, not a defect): no_free_space=14
+boxes per page: p50=16  p90=27  p95=43  p99=44  p100=44
+page size: p50=948  p90=1256  p95=1268  p99=1270  p100=1270 (width)  p50=724  p90=889  p95=933  p99=935  p100=935 (height)
+text kinds over boxes: bengali=229, mixed=127, english=103, numeric=46, graphemes=16
+unit: word (punct policy: attach)
+polygon width px:  p50=89  p90=190  p95=235  p99=309  p100=496
+polygon height px: p50=24  p90=37  p95=41  p99=49  p100=63
+polygons marked '###' (under 8 px on a side, ignored by DB training): 0 of 521 (0.0%); punctuation polygons: 3 (0.6% of all), 0 of them ignored
+
+=== PUNCTUATION POLICY (synth.punct) ===
+this run used: attach
+                       attach                                 split
+  one unit is          a word with its marks ("দেশ।")        the word alone; marks are separate units
+  detection boxes      no tiny boxes (danda rides on the     danda/comma polygons are narrower than 8 px
+                       word's box)                           and become '###': never learned as text
+  recognition labels   word + mark must be read together     the same word has one label whatever follows
+  page text            danda arrives glued to its word       danda must be reassembled by the reading-order
+                                                             helper, and only if the detector finds it
+  risk                 label vocabulary multiplies           inference crops that contain a danda were never
+                       (word x mark combinations)            seen with one in training
+not measured: how often the trained detector's boxes absorb an adjacent danda. Decide with real data: run eval_pages.py once with each policy.
+
+Label files written:
+  det: reports/selftest/fixtures/data/synthetic/dt/det_train.txt (30 samples), reports/selftest/fixtures/data/synthetic/dt/det_val.txt (0 samples, synthetic: for debugging only)
+
+manifest: H:\paddleOCR\Synthetic_data\reports\selftest\fixtures\data\synthetic\dt\manifest.json  (normalization=nfc, unit=word, punct=attach, charset 0 characters)
+  Next: python -m source.core.export_to_trainer --run dt --trainer-data <Paddle_OCR>/source/data
+  In Paddle_OCR add the copied label files to rec.train_labels / det.train_labels (train_ratios must be <= 1.0).

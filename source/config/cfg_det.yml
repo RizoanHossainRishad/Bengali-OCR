@@ -1,0 +1,192 @@
+# TEMPLATE: PP-OCRv5 mobile text DETECTION (DB).
+# Source: PaddleOCR v3.7.0 (commit b03f46425e8ff4442b268ce449e3eef758146cd4), configs/det/PP-OCRv5/PP-OCRv5_mobile_det.yml
+# Do not run this file directly. source/core/train.py renders it with the values from cfg_train.yml.
+# Edits vs the official file (everything else is untouched):
+#   1. Global.save_model_dir / save_res_path -> ./source/models/det (no stray ./checkpoints directory)
+#   2. Global.pretrained_model -> full PP-OCRv5_mobile_det weights (the official file starts from the ImageNet-style
+#      PPLCNetV3 backbone only; fine-tuning from the full detector is the usual choice for a new script)
+#   3. Global.epoch_num 500 -> 100 (placeholder for a small custom dataset)
+#   4. Global.print_batch_step 100 -> 20, Global.seed added (the official default is 1024 in code, made explicit)
+#   5. Global.use_amp / amp_level added, default off (no official PP-OCRv5 det config enables AMP)
+#   6. Train/Eval data_dir and label_file_list -> workspace paths under source/data
+#   7. Eval DetResizeForTest: the implicit defaults (limit_side_len 736, limit_type min) are written out explicitly
+#   8. Train/Eval loader num_workers 8/2 -> 4/2
+Global:
+  model_name: PP-OCRv5_mobile_det # To use static model for inference.
+  debug: false
+  use_gpu: true
+  epoch_num: &epoch_num 100
+  log_smooth_window: 20
+  print_batch_step: 20
+  seed: 1024
+  use_amp: false
+  amp_level: O2
+  save_model_dir: ./source/models/det
+  save_epoch_step: 10
+  eval_batch_step:
+  - 0
+  - 1500
+  cal_metric_during_train: false
+  checkpoints:
+  pretrained_model: https://paddle-model-ecology.bj.bcebos.com/paddlex/official_pretrained_model/PP-OCRv5_mobile_det_pretrained.pdparams
+  save_inference_dir: null
+  use_visualdl: false
+  infer_img: doc/imgs_en/img_10.jpg
+  save_res_path: ./source/models/det/predicts_db.txt
+  d2s_train_image_shape: [3, 640, 640]
+  distributed: true
+
+Architecture:
+  model_type: det
+  algorithm: DB
+  Transform: null
+  Backbone:
+    name: PPLCNetV3
+    scale: 0.75
+    det: True
+  Neck:
+    name: RSEFPN
+    out_channels: 96
+    shortcut: True
+  Head:
+    name: DBHead
+    k: 50
+    fix_nan: True
+
+Loss:
+  name: DBLoss
+  balance_loss: true
+  main_loss_type: DiceLoss
+  alpha: 5
+  beta: 10
+  ohem_ratio: 3
+
+Optimizer:
+  name: Adam
+  beta1: 0.9
+  beta2: 0.999
+  lr:
+    name: Cosine
+    learning_rate: 0.001 #(8*8c)
+    warmup_epoch: 2
+  regularizer:
+    name: L2
+    factor: 5.0e-05
+
+PostProcess:
+  name: DBPostProcess
+  thresh: 0.3
+  box_thresh: 0.6
+  max_candidates: 1000
+  unclip_ratio: 1.5
+
+Metric:
+  name: DetMetric
+  main_indicator: hmean
+
+Train:
+  dataset:
+    name: SimpleDataSet
+    data_dir: ./source/data/
+    label_file_list:
+      - ./source/data/det_train.txt
+    ratio_list: [1.0]
+    transforms:
+    - DecodeImage:
+        img_mode: BGR
+        channel_first: false
+    - DetLabelEncode: null
+    - CopyPaste: null
+    - IaaAugment:
+        augmenter_args:
+        - type: Fliplr
+          args:
+            p: 0.5
+        - type: Affine
+          args:
+            rotate:
+            - -10
+            - 10
+        - type: Resize
+          args:
+            size:
+            - 0.5
+            - 3
+    - EastRandomCropData:
+        size:
+        - 640
+        - 640
+        max_tries: 50
+        keep_ratio: true
+    - MakeBorderMap:
+        shrink_ratio: 0.4
+        thresh_min: 0.3
+        thresh_max: 0.7
+        total_epoch: *epoch_num
+    - MakeShrinkMap:
+        shrink_ratio: 0.4
+        min_text_size: 8
+        total_epoch: *epoch_num
+    - NormalizeImage:
+        scale: 1./255.
+        mean:
+        - 0.485
+        - 0.456
+        - 0.406
+        std:
+        - 0.229
+        - 0.224
+        - 0.225
+        order: hwc
+    - ToCHWImage: null
+    - KeepKeys:
+        keep_keys:
+        - image
+        - threshold_map
+        - threshold_mask
+        - shrink_map
+        - shrink_mask
+  loader:
+    shuffle: true
+    drop_last: false
+    batch_size_per_card: 8
+    num_workers: 4
+
+Eval:
+  dataset:
+    name: SimpleDataSet
+    data_dir: ./source/data/
+    label_file_list:
+      - ./source/data/det_val.txt
+    transforms:
+    - DecodeImage:
+        img_mode: BGR
+        channel_first: false
+    - DetLabelEncode: null
+    - DetResizeForTest:
+        limit_side_len: 736
+        limit_type: min
+    - NormalizeImage:
+        scale: 1./255.
+        mean:
+        - 0.485
+        - 0.456
+        - 0.406
+        std:
+        - 0.229
+        - 0.224
+        - 0.225
+        order: hwc
+    - ToCHWImage: null
+    - KeepKeys:
+        keep_keys:
+        - image
+        - shape
+        - polys
+        - ignore_tags
+  loader:
+    shuffle: false
+    drop_last: false
+    batch_size_per_card: 1
+    num_workers: 2
+profiler_options: null

@@ -1,0 +1,156 @@
+# TEMPLATE: PP-OCRv5 mobile text RECOGNITION (SVTR_LCNet, CTC + NRTR heads).
+# Source: PaddleOCR v3.7.0 (commit b03f46425e8ff4442b268ce449e3eef758146cd4), configs/rec/PP-OCRv5/PP-OCRv5_mobile_rec.yml
+# Do not run this file directly. source/core/train.py renders it with the values from cfg_train.yml.
+# Edits vs the official file (everything else is untouched):
+#   1. Global.save_model_dir / save_res_path -> ./source/models/rec
+#   2. Global.character_dict_path -> ./source/data/rec_dict.txt (Bengali + English dictionary built by check_data; the
+#      official ppocrv5_dict.txt contains zero Bengali characters)
+#   3. Global.max_text_length 25 -> 40 (Bengali labels are longer in Unicode code points than Latin text)
+#   4. Global.pretrained_model -> devanagari_PP-OCRv5_mobile_rec weights (recommendation, not a verified best)
+#   5. Global.use_amp / amp_level added (official v4 ampO2 rec config enables O2; v5 is not documented either way)
+#   6. Global.seed added, Global.print_batch_step unchanged
+#   7. Train/Eval data_dir and label_file_list -> workspace paths under source/data
+#   8. Train first_bs / batch_size_per_card anchor 128 -> 64 (8 GB VRAM), Train num_workers 8 -> 4
+Global:
+  model_name: PP-OCRv5_mobile_rec # To use static model for inference.
+  debug: false
+  use_gpu: true
+  epoch_num: 75
+  log_smooth_window: 20
+  print_batch_step: 10
+  save_model_dir: ./source/models/rec
+  save_epoch_step: 10
+  eval_batch_step: [0, 2000]
+  cal_metric_during_train: true
+  pretrained_model: https://paddle-model-ecology.bj.bcebos.com/paddlex/official_pretrained_model/devanagari_PP-OCRv5_mobile_rec_pretrained.pdparams
+  checkpoints:
+  save_inference_dir:
+  use_visualdl: false
+  infer_img: doc/imgs_words/ch/word_1.jpg
+  character_dict_path: ./source/data/rec_dict.txt
+  max_text_length: &max_text_length 40
+  infer_mode: false
+  use_space_char: true
+  distributed: true
+  save_res_path: ./source/models/rec/predicts_ppocrv5.txt
+  seed: 1024
+  use_amp: true
+  amp_level: O2
+  d2s_train_image_shape: [3, 48, 320]
+
+
+Optimizer:
+  name: Adam
+  beta1: 0.9
+  beta2: 0.999
+  lr:
+    name: Cosine
+    learning_rate: 0.0005
+    warmup_epoch: 5
+  regularizer:
+    name: L2
+    factor: 3.0e-05
+
+
+Architecture:
+  model_type: rec
+  algorithm: SVTR_LCNet
+  Transform:
+  Backbone:
+    name: PPLCNetV3
+    scale: 0.95
+  Head:
+    name: MultiHead
+    head_list:
+      - CTCHead:
+          Neck:
+            name: svtr
+            dims: 120
+            depth: 2
+            hidden_dims: 120
+            kernel_size: [1, 3]
+            use_guide: True
+          Head:
+            fc_decay: 0.00001
+      - NRTRHead:
+          nrtr_dim: 384
+          max_text_length: *max_text_length
+
+Loss:
+  name: MultiLoss
+  loss_config_list:
+    - CTCLoss:
+    - NRTRLoss:
+
+PostProcess:  
+  name: CTCLabelDecode
+
+Metric:
+  name: RecMetric
+  main_indicator: acc
+
+Train:
+  dataset:
+    name: MultiScaleDataSet
+    ds_width: false
+    data_dir: ./source/data/
+    ext_op_transform_idx: 1
+    label_file_list:
+    - ./source/data/rec_train.txt
+    transforms:
+    - DecodeImage:
+        img_mode: BGR
+        channel_first: false
+    - RecConAug:
+        prob: 0.5
+        ext_data_num: 2
+        image_shape: [48, 320, 3]
+        max_text_length: *max_text_length
+    - RecAug:
+    - MultiLabelEncode:
+        gtc_encode: NRTRLabelEncode
+    - KeepKeys:
+        keep_keys:
+        - image
+        - label_ctc
+        - label_gtc
+        - length
+        - valid_ratio
+  sampler:
+    name: MultiScaleSampler
+    scales: [[320, 32], [320, 48], [320, 64]]
+    first_bs: &bs 64
+    fix_bs: false
+    divided_factor: [8, 16] # w, h
+    is_training: True
+  loader:
+    shuffle: true
+    batch_size_per_card: *bs
+    drop_last: true
+    num_workers: 4
+Eval:
+  dataset:
+    name: SimpleDataSet
+    data_dir: ./source/data/
+    label_file_list:
+    - ./source/data/rec_val.txt
+    transforms:
+    - DecodeImage:
+        img_mode: BGR
+        channel_first: false
+    - MultiLabelEncode:
+        gtc_encode: NRTRLabelEncode
+    - RecResizeImg:
+        image_shape: [3, 48, 320]
+    - KeepKeys:
+        keep_keys:
+        - image
+        - label_ctc
+        - label_gtc
+        - length
+        - valid_ratio
+  loader:
+    shuffle: false
+    drop_last: false
+    batch_size_per_card: 128
+    num_workers: 4
