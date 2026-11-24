@@ -85,7 +85,7 @@ running on one Windows workstation (RTX 3060 Ti 8 GB, 15.9 GB RAM). Data generat
 
 **Decisions needed from the team lead.**
 
-1. **Learning rate** for batch 32: the config still has the official 0.0005. Proposal: 0.0001 with 2 warmup epochs (judgement from PaddleOCR's own "scale in proportion" rule; not tested).
+1. **Learning rate** for batch 32: decided and set in the config on 2026-11-25: `rec.lr: 0.0001`, `rec.warmup_epochs: 2` (judgement from PaddleOCR's own "scale in proportion" rule; not tested, so watch the first loss curve).
 2. **Real validation data** for the recognizer: who labels it, and how many lines (the data section suggests at least 300).
 3. **English / mixed text** for the synthetic corpus, with its licence checked.
 4. **Hardware or process**: accept the memory limits (close programs, larger pagefile) or add RAM.
@@ -239,7 +239,7 @@ A *line* detector draws one box per text line, not per word; `viz_det --level wo
 | **Epoch / step / batch** | one epoch = every training line once; one step = one batch; steps per epoch = lines / batch size (10,000 lines at batch 32 is roughly 300-400 steps, more because multi-scale batches are smaller) |
 | **Multi-scale batches** | `MultiScaleSampler` builds batches at heights 32, 48 and 64; `batch_size` is the batch at height 32, taller crops get proportionally fewer (batch 32 gives 32 / 21 / 16) so memory stays constant |
 | **Optimizer and schedule** | Adam (beta 0.9 / 0.999), L2 weight decay 3e-5, learning rate `lr` with **linear warmup** for `warmup_epochs` then **cosine decay** towards 0 over `epochs` (**read**, `ppocr/optimizer/learning_rate.py`; warmup is counted in steps) |
-| **Learning rate and batch size** | the official value 0.0005 belongs to an official per-card batch of 128; PaddleOCR's FAQ says to scale the learning rate in proportion when the batch changes. The value for batch 32 is an open decision (see the task report); do not treat 0.0005 as tuned for this machine |
+| **Learning rate and batch size** | the official value 0.0005 belongs to an official per-card batch of 128; PaddleOCR's FAQ says to scale the learning rate in proportion when the batch changes. The value chosen for batch 32 is `rec.lr: 0.0001` with `warmup_epochs: 2` (an untested judgement, not a tuned result) |
 | **Mixed precision (AMP O2)** | most maths in float16 to save memory and time, with a loss scale that protects small gradients (`amp:` in `cfg_train.yml`). If the loss turns `nan`, set `rec.use_amp: false` |
 | **Augmentation** | `RecAug` (blur, noise, crop/warp, colour) and `RecConAug` (with probability 0.5 joins up to 2 extra samples to the line, so the model also sees longer text than one crop holds) at training time, on top of the noise the generator already added |
 | **Evaluation** | every `eval_every_steps` the model reads `rec.val_labels` and prints `acc`; `best_accuracy` is saved when it improves, `latest` every epoch, a snapshot every `save_epoch_step` epochs |
@@ -402,8 +402,8 @@ Recognition, pretrained `devanagari_PP-OCRv5_mobile_rec` (the CTC/NRTR output la
 Accuracy stays 0.0 in these runs (a few hundred steps on a tiny validation set; predictions are still empty), so they show that Paddle
 trains on the GPU and the loss falls, not how good the model will be. **Estimated** time for one epoch, from 60-89 samples/s (training
 only, no validation, short runs, GPU shared with the desktop): 30,000 lines about 6-8 minutes, 100,000 lines about 19-28 minutes.
-The `smoke_*` run folders listed above were deleted afterwards (2026-11-18, 3.0 GB); their stdout copies remain in `reports\smoke_*_stdout.txt`.
-Pretrained layers (from `reports\smoke_rec_stdout.txt`): everything loaded except four, which stay at random initialization because the
+The `smoke_*` run folders listed above were deleted afterwards (2026-11-18, 3.0 GB), and their stdout copies (`reports\smoke_*_stdout.txt`) were deleted on 2026-11-25.
+Pretrained layers (read from the smoke run's log before it was deleted): everything loaded except four, which stay at random initialization because the
 dictionary size differs: `head.ctc_head.fc.weight` [120,206] vs [120,570], `head.ctc_head.fc.bias` [206] vs [570],
 `head.gtc_head.embedding.embedding.weight` [210,384] vs [574,384], `head.gtc_head.tgt_word_prj.weight` [384,210] vs [384,574]. Log line: "load pretrain successful".
 
@@ -823,11 +823,11 @@ Not written yet: `prep_data.py` (convert your annotation export to the label for
 Written 2026-11-18. Windows PowerShell, run from `H:\paddleOCR\Paddle_OCR`. **Every command marked "unverified: not run" was not executed when
 this sheet was written**; only the ones marked "verified: ran" were. Never use the locked test split in any step (the page list below is DEV only).
 
-**Before you start, decide the learning rate.** `cfg_train.yml` has `rec.lr: 0.0005` (the official PP-OCRv5 value, written for a much
-larger batch). Batch, workers and epochs were already set for this run: `rec.batch_size: 32` (at height 32; heights 48 and 64 get 21 and 16),
-`rec.num_workers: 2`, `rec.epochs: 30`, evaluation every 500 steps on the synthetic validation file, `latest` and `best_accuracy` are saved
-by PaddleOCR (plus a snapshot every 10 epochs). The proposed learning rate and its reasoning are in the task report; change `rec.lr` in
-`source\config\cfg_train.yml` yourself (or pass `--opt Optimizer.lr.learning_rate=VALUE` to `train.py`, unverified) before step 2.
+**Learning rate is set.** `cfg_train.yml` has `rec.lr: 0.0001` and `rec.warmup_epochs: 2` (the official PP-OCRv5 value is 0.0005, written for
+a much larger batch per card; the lower value is an untested judgement for batch 32). Batch, workers and epochs were also set for this run:
+`rec.batch_size: 32` (at height 32; heights 48 and 64 get 21 and 16), `rec.num_workers: 2`, `rec.epochs: 30`, evaluation every 500 steps on the
+synthetic validation file, `latest` and `best_accuracy` are saved by PaddleOCR (plus a snapshot every 10 epochs). To change the learning rate,
+edit `rec.lr` in `source\config\cfg_train.yml` (or pass `--opt Optimizer.lr.learning_rate=VALUE` to `train.py`, unverified).
 
 ### 1. Pre-flight (read-only)
 

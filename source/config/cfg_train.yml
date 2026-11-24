@@ -114,8 +114,8 @@ rec:
   eval_batch_size: 64
   num_workers: 2               # low on purpose: this machine has about 16 GB RAM and little free commit charge
   eval_num_workers: 2
-  lr: 0.0005                  # official value (8 cards x 128); lower it if fine-tuning is unstable
-  warmup_epochs: 5
+  lr: 0.0001                  # official value is 0.0005 with first_bs 128 per card; lowered for batch 32 fine-tuning
+  warmup_epochs: 2
   use_amp: true                # official v4 ampO2 rec config uses O2; unverified for v5 -> check the smoke run
   # NOTE on memory: the sampler keeps (batch x width x height) constant across scales, i.e. batch_size
   # is divided by the height ratio: heights 32/48/64 give batches of 64/42/32. Widening the image
