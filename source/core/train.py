@@ -40,6 +40,9 @@ def resolve_paddleocr_dir(args, master):
 
 
 def paddleocr_version(d):
+    # Without its own .git, `git -C` would walk up and report this project's commit, not PaddleOCR's.
+    if not (Path(d) / ".git").exists():
+        return f"{RECOMMENDED_PADDLEOCR_TAG}, pinned; checkout has no git metadata so this is not verified"
     try:
         # The "v[0-9]*" match skips unrelated tags such as api_sdk/go/v0.2.0 that PaddleOCR also publishes.
         out = subprocess.run(["git", "-C", str(d), "describe", "--tags", "--match", "v[0-9]*", "--always"],

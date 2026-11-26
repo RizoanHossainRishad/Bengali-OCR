@@ -208,7 +208,9 @@ __marimo__/
 data/
 
 # --- project split (Paddle_OCR) ---
-source/core/PaddleOCR/
+# source/core/PaddleOCR/ (PaddleOCR v3.7.0 checkout) is tracked. The generic data/ rule above would otherwise
+# drop ppocr/data/ (the data loaders train.py imports), so re-include every data/ folder inside the checkout.
+!source/core/PaddleOCR/**/data/
 pretrained/
 reports/
 source/models/*

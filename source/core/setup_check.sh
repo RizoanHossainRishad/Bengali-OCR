@@ -77,8 +77,13 @@ elif [ ! -f "$OCR_DIR/tools/train.py" ]; then
   fail "$OCR_DIR/tools/train.py not found"
 else
   ok "tools/train.py found in $OCR_DIR"
-  ver="$(git -C "$OCR_DIR" describe --tags --match 'v[0-9]*' --always 2>/dev/null || echo unknown)"
-  if [ "$ver" = "$RECOMMENDED_TAG" ]; then ok "PaddleOCR version $ver"; else warn "PaddleOCR version is '$ver'; this workflow was written against $RECOMMENDED_TAG"; fi
+  if [ -e "$OCR_DIR/.git" ]; then
+    ver="$(git -C "$OCR_DIR" describe --tags --match 'v[0-9]*' --always 2>/dev/null || echo unknown)"
+    if [ "$ver" = "$RECOMMENDED_TAG" ]; then ok "PaddleOCR version $ver"; else warn "PaddleOCR version is '$ver'; this workflow was written against $RECOMMENDED_TAG"; fi
+  else
+    # No .git: git would walk up and describe the parent project instead, so do not ask it.
+    warn "PaddleOCR checkout has no .git; version $RECOMMENDED_TAG is pinned, not verified"
+  fi
   for f in configs/det/PP-OCRv5/PP-OCRv5_mobile_det.yml configs/rec/PP-OCRv5/PP-OCRv5_mobile_rec.yml tools/eval.py tools/export_model.py; do
     [ -f "$OCR_DIR/$f" ] && ok "$f" || fail "missing $f"
   done
