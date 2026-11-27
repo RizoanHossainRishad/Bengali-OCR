@@ -43,7 +43,7 @@ from source.utils.common import ROOT, load_master
 from source.utils.fake_fonts import build_test_fonts, make_master, make_workdir, remove_workdir, write_test_corpus
 from source.utils.synth_render import FontBank
 from source.utils.synth_text import Corpus, join_tokens, split_punct, tokenize
-from source.utils.unicode_text import fits_ctc
+from source.utils.text.unicode_text import fits_ctc
 
 
 class Checker:

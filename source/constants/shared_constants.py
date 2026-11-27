@@ -1,7 +1,7 @@
 """Label and dictionary constants shared by the training project (Paddle_OCR) and the synthetic data project (Synthetic_data).
 
-THIS FILE MUST BE BYTE-IDENTICAL IN BOTH PROJECTS (source/constants/shared_constants.py), as must source/utils/unicode_text.py.
-Neither project imports the other; instead `python -m source.core.selftest_shared` fails when the two copies differ.
+THIS FILE MUST BE BYTE-IDENTICAL IN BOTH PROJECTS (source/constants/shared_constants.py), as must source/utils/text/unicode_text.py.
+Neither project imports the other; instead `python -m source.utils.selftest.selftest_shared` fails when the two copies differ.
 Change it in both places in the same step.
 
 Values marked [verified in source] were read from PaddleOCR v3.7.0 code; none of them was confirmed by a run.

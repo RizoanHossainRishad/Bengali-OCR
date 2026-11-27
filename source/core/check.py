@@ -29,7 +29,7 @@ from PIL import Image
 from source.constants.ocr_constants import MANIFEST_NAME
 from source.utils.common import abs_path, describe, load_master
 from source.utils.synth_text import line_kind
-from source.utils.unicode_text import fits_ctc, has_foreign_chars, normalize_label
+from source.utils.text.unicode_text import fits_ctc, has_foreign_chars, normalize_label
 
 BYTES_PER_REC_CROP = 17_000      # measured: 170 MB for 10,500 crops
 BYTES_PER_DET_PAGE = 150_000     # estimate only (JPEG pages of 640-1280 px); not measured at scale

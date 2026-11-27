@@ -3,9 +3,9 @@
 Paddle_OCR (training) and Synthetic_data (data generation) share no code at import time. Two files exist as identical copies
 and define what a label is, so they must never drift apart:
 
-    source/utils/unicode_text.py          normalize_label() and the character classes
+    source/utils/text/unicode_text.py          normalize_label() and the character classes
     source/constants/shared_constants.py  Bengali code points, nukta forms, punctuation sets, default punctuation policy, CTC steps
-    source/core/selftest_labels.py        the exact-value test of both files above (literal expected code points)
+    source/utils/selftest/selftest_labels.py        the exact-value test of both files above (literal expected code points)
 
 Checks:
   1. each shared file is byte-identical to the copy in the other project (found as a sibling folder, or through --other);
@@ -16,7 +16,7 @@ Checks:
 The other project's files are read as bytes only; nothing is imported from it. This test file is itself identical in both
 projects (checked as well).
 
-    python -m source.core.selftest_shared [--other PATH] [--allow-missing-other]
+    python -m source.utils.selftest.selftest_shared [--other PATH] [--allow-missing-other]
 """
 import argparse
 import ast
@@ -24,8 +24,8 @@ import hashlib
 import sys
 from pathlib import Path
 
-SHARED_FILES = ("source/utils/unicode_text.py", "source/constants/shared_constants.py", "source/core/selftest_labels.py")
-ROOT = Path(__file__).resolve().parents[2]
+SHARED_FILES = ("source/utils/text/unicode_text.py", "source/constants/shared_constants.py", "source/utils/selftest/selftest_labels.py")
+ROOT = Path(__file__).resolve().parents[3]
 SIBLINGS = {"Paddle_OCR": "Synthetic_data", "Synthetic_data": "Paddle_OCR"}
 SKIP_DIRS = {"PaddleOCR", "__pycache__"}  # the vendored PaddleOCR checkout is not this project's code
 
@@ -86,8 +86,8 @@ def main():
                 check(False, f"{rel} exists in the other project", str(theirs))
             continue
         check(sha(mine) == sha(theirs), f"{rel} is byte-identical in both projects", f"{sha(mine)[:12]} vs {sha(theirs)[:12]}")
-    me = ROOT / "source/core/selftest_shared.py"
-    them = other / "source/core/selftest_shared.py"
+    me = ROOT / "source/utils/selftest/selftest_shared.py"
+    them = other / "source/utils/selftest/selftest_shared.py"
     if them.is_file():
         check(sha(me) == sha(them), "this test file is byte-identical in both projects")
 

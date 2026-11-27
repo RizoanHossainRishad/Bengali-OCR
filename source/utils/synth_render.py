@@ -28,7 +28,7 @@ from source.utils.synth_text import (
     BN_MODIFIERS,
     BN_VOWEL_SIGNS,
 )
-from source.utils.unicode_text import is_bengali
+from source.utils.text.unicode_text import is_bengali
 
 # Code points a Bengali font must carry to be used for Bengali text (everything the grapheme generator emits).
 BN_CORE = {ord(c) for c in BN_CONSONANTS + BN_VOWEL_SIGNS + BN_INDEPENDENT_VOWELS + BN_MODIFIERS + BN_DIGITS
@@ -355,9 +355,10 @@ def load_backgrounds(folder):
     return [p for p in sorted(root.rglob("*")) if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".bmp", ".webp")]
 
 
-def make_background(w, h, rng, np_rng, bg_files):
-    """Returns (RGB image, mean colour). Real photos/scans from backgrounds_dir are used 30% of the time if any."""
-    if bg_files and rng.random() < 0.3:
+def make_background(w, h, rng, np_rng, bg_files, share=0.3):
+    """Returns (RGB image, mean colour). A random crop of a photo/scan from backgrounds_dir is used with probability
+    `share` (default 0.3) when any exist; otherwise a procedural background is drawn."""
+    if bg_files and rng.random() < share:
         try:
             with Image.open(rng.choice(bg_files)) as im:
                 im = im.convert("RGB")

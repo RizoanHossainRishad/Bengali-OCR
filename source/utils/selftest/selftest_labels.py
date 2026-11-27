@@ -5,12 +5,12 @@ literal code points (\\uXXXX); nothing is derived from the constants or from the
 label normalization changed: labels made before and after the change are not comparable and the recognizer would see the same
 picture under two different labels.
 
-    python -m source.core.selftest_labels
+    python -m source.utils.selftest.selftest_labels
 """
 import sys
 
 from source.constants import shared_constants as C
-from source.utils.unicode_text import fits_ctc, normalize_label
+from source.utils.text.unicode_text import fits_ctc, normalize_label
 
 failures, total = [], 0
 

@@ -18,7 +18,7 @@ import zlib
 from pathlib import Path
 
 from source.constants.ocr_constants import DEFAULT_PUNCT, HASANTA, NUKTA, PUNCT_OPENING, PUNCT_STRIP, SYNTH_TEXT_KINDS
-from source.utils.unicode_text import has_foreign_chars, is_bengali, is_digit, normalize_label
+from source.utils.text.unicode_text import has_foreign_chars, is_bengali, is_digit, normalize_label
 
 # ---- Bengali building blocks (all derived from Unicode names, no typed lists that could hide a typo) -----
 BN_CONSONANTS = [chr(c) for c in range(0x0995, 0x09BA) if unicodedata.name(chr(c), None)]

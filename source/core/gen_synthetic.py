@@ -57,7 +57,7 @@ from source.utils.synth_render import (
     load_backgrounds,
 )
 from source.utils.synth_text import BN_CONSONANTS, Corpus, TextSampler, join_tokens, line_kind, split_punct, tokenize
-from source.utils.unicode_text import fits_ctc, normalize_label, slice_names
+from source.utils.text.unicode_text import fits_ctc, normalize_label, slice_names
 
 REC_ATTEMPTS = 10   # fresh texts tried per sample before it is reported as rejected
 DET_ATTEMPTS = 3
@@ -84,6 +84,7 @@ def init_state(cfg, bank, samplers, data_dir, out_dir):
     _STATE.update(
         cfg=cfg, bank=bank, data_dir=Path(data_dir), out_dir=Path(out_dir), samplers=samplers,
         bg_files=load_backgrounds(abs_path(cfg["backgrounds_dir"]) if cfg.get("backgrounds_dir") else None),
+        bg_share=cfg.get("backgrounds_share", 0.3),
     )
 
 
@@ -160,7 +161,7 @@ def make_rec(job, keep_image=False):
                     rejects["mixed_lost_a_script_while_trimming"] += 1
                     break
                 continue
-            bg, mean = make_background(w, h, rng, np_rng, st["bg_files"])
+            bg, mean = make_background(w, h, rng, np_rng, st["bg_files"], st["bg_share"])
             bg.paste(pick_fg(mean, rng), (px, py, px + mask.width, py + mask.height), mask)
             img = degrade(bg, rng, np_rng, rc["augment_prob"], rc["noise_level"])
             res = {"ok": True, "kind": kind_used, "text": text, "fonts": "+".join(i.name for _, i in plan),
@@ -225,7 +226,7 @@ def make_det(job, keep_image=False):
     for attempt in range(DET_ATTEMPTS):
         rng, np_rng = _rng("det", split, idx, attempt)
         W, H = rng.randint(*dc["image_width"]), rng.randint(*dc["image_height"])
-        page, mean = make_background(W, H, rng, np_rng, st["bg_files"])
+        page, mean = make_background(W, H, rng, np_rng, st["bg_files"], st["bg_share"])
         d = ImageDraw.Draw(page)
         for _ in range(rng.randint(*dc["distractors"])):  # non-text clutter that must NOT be detected
             tone = 1 if sum(mean) / 3 < 128 else -1
@@ -359,6 +360,8 @@ def validate_cfg(cfg):
         problems.append(f"synth.punct must be one of {SYNTH_PUNCT_POLICIES}")
     if not 0 <= cfg.get("word", {}).get("punct_only_share", 0.0) <= 1:
         problems.append("synth.word.punct_only_share must be within [0, 1]")
+    if not 0 <= cfg.get("backgrounds_share", 0.3) <= 1:
+        problems.append("synth.backgrounds_share must be within [0, 1]")
     if not isinstance(dc.get("boxes", True), bool):
         problems.append("synth.det.boxes must be true or false")
     stages_cfg = cfg.get("stages", {"rec": True, "det": True})

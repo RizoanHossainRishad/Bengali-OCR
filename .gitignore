@@ -1,18 +1,23 @@
+# Python
 __pycache__/
 *.py[codz]
 .venv/
-source/output/
+
+# Inputs you collect yourself (fonts, corpus, backgrounds): licences are yours to check, see README section 2.1
 source/data/
+
+# Everything generated (datasets, previews) and self-test work folders
+source/output/
 reports/
 
-# --- never push (added when the repo was created) ---
-# inputs you collect yourself (fonts, corpus, backgrounds) and everything generated: see README section 2.1
-source/data/
-source/output/
-# environments, secrets, editor files, logs
+# Secrets, logs, editor and OS files
 .env
-.vscode/
 *.log
+.vscode/
+.idea/
 .ipynb_checkpoints/
-# assistant rules, kept out of the repo like in the sibling project
+.DS_Store
+Thumbs.db
+
+# Assistant rules, kept out of the repo like in the sibling project
 CLAUDE.md

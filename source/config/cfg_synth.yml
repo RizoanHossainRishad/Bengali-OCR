@@ -46,7 +46,12 @@ synth:
                   "Chandrabati"]
   dedupe_fonts: true                   # keep one copy of byte-identical font files
   corpus_dir: source/data/corpus       # YOU provide *.txt, UTF-8, one sentence per line, any mix of languages
-  backgrounds_dir: source/data/backgrounds   # optional photos/scans of paper, walls, signs; missing folder = procedural only
+  # Optional folder of real background photos/scans (png/jpg/jpeg/bmp/webp, subfolders searched, no text in them, ideally >= 640x480).
+  # Text is drawn on top of a random crop of one of them. Empty or missing folder = fully procedural backgrounds, no error.
+  backgrounds_dir: source/data/backgrounds
+  # Chance (0..1) that a rec crop / det page uses a crop of your photos instead of a procedural background (when the folder has images).
+  # 0.3 = "sometimes" (default, same as before); 1.0 = always your photos; 0 = never.
+  backgrounds_share: 0.3
   # Which data a run makes. Switch either one off to make data for ONE model only (the --stage flag overrides this).
   #   rec: true  -> recognition crops: rec_train.txt / rec_val.txt, lines "<image>\t<text>"           (trains the recognizer)
   #   det: true  -> detection pages:   det_train.txt / det_val.txt, lines "<image>\t[{transcription, points}, ...]" (trains the detector;
