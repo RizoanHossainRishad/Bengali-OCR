@@ -89,7 +89,7 @@ This repository handles four main jobs:
 - It does not generate synthetic training images. That work belongs to
   the separate sibling project named `Synthetic_data`.
 - It does not modify the original PaddleOCR source code. PaddleOCR is
-  checked out under `source/core/PaddleOCR` and treated as an external
+  checked out under `source/service/PaddleOCR` and treated as an external
   dependency.
 - It does not currently contain a completed, fully trained Bengali
   recognizer.
@@ -164,8 +164,8 @@ only planned.
 | Text detector                 | Official pretrained detector loads and finds boxes | It has been visually inspected on development pages. There are no box labels yet for a proper detection score or detector fine-tuning. |
 | Text recognizer               | Smoke training only                                | Training runs on the GPU and loss decreases, but a real training run has not been completed.                                           |
 | Page-level evaluation         | Tools and self-tests exist                         | Evaluation on actual predictions from a trained recognizer has not yet been run.                                                       |
-| Automated checks              | Four trainer-side self-tests pass                  | The sibling project also has its own shared-file checks.                                                                               |
-| Version control / CI          | Not configured                                     | The folder is not currently a Git repository and tests are run manually.                                                               |
+| Automated checks              | Five trainer-side self-tests (eval, det, api, shared, labels) | The sibling project also has its own shared-file checks.                                                                               |
+| Version control / CI          | Git only, no CI                                    | The folder is a Git repository (branch `paddle`) but has no CI; tests are run manually.                                                               |
 
 ### What the smoke runs proved — and what they did not prove
 
@@ -653,7 +653,7 @@ The recognizer’s label-length limit counts Unicode code points, not the
 number of visible glyphs. A line that looks short can still contain many
 code points.
 
-The project uses `source/utils/unicode_text.py` to count and normalize
+The project uses `source/utils/text/unicode_text.py` to count and normalize
 Bengali text consistently.
 
 ### 6.3 Unicode normalization: why one spelling can have two encodings
@@ -770,9 +770,9 @@ The projects exchange only:
 The shared files are:
 
 ``` text
-source/utils/unicode_text.py
+source/utils/text/unicode_text.py
 source/constants/shared_constants.py
-source/core/selftest_labels.py
+source/utils/selftest/selftest_labels.py
 ```
 
 The shared-file self-test checks that the copies have not drifted.
@@ -1369,7 +1369,7 @@ PaddleOCR.
 ### 11.4 Clone PaddleOCR v3.7.0
 
 ``` powershell
-git clone --depth 1 --branch v3.7.0 https://github.com/PaddlePaddle/PaddleOCR.git source/core/PaddleOCR
+git clone --depth 1 --branch v3.7.0 https://github.com/PaddlePaddle/PaddleOCR.git source/service/PaddleOCR
 ```
 
 The recorded checkout commit was:
@@ -1388,7 +1388,7 @@ For the current PowerShell window:
 
 ``` powershell
 $env:PYTHONUTF8 = "1"
-$env:PADDLEOCR_DIR = "$PWD\source\core\PaddleOCR"
+$env:PADDLEOCR_DIR = "$PWD\source\service\PaddleOCR"
 ```
 
 `PYTHONUTF8=1` is important because the project reads and writes Bengali
@@ -1402,7 +1402,7 @@ To set these permanently for new terminals, the original notes include:
 
 ``` powershell
 setx PYTHONUTF8 1
-setx PADDLEOCR_DIR "H:\paddleOCR\Paddle_OCR\source\core\PaddleOCR"
+setx PADDLEOCR_DIR "H:\paddleOCR\Paddle_OCR\source\service\PaddleOCR"
 ```
 
 The `setx` commands were documented but not run in the recorded
@@ -1417,16 +1417,16 @@ location. Open a new terminal after using `setx`.
 ``` powershell
 $gitBash = ((Get-Command git).Source -replace '\\cmd\\git\.exe$', '') + "\bin\bash.exe"
 $env:PYTHON = "$PWD\.venv\Scripts\python.exe"
-& $gitBash source/core/setup_check.sh
+& $gitBash source/adapters/paddleocr/setup_check.sh
 ```
 
 ### 11.7 Run the self-tests
 
 ``` powershell
-.\.venv\Scripts\python.exe -m source.core.selftest_eval
-.\.venv\Scripts\python.exe -m source.core.selftest_det
-.\.venv\Scripts\python.exe -m source.core.selftest_labels
-.\.venv\Scripts\python.exe -m source.core.selftest_shared
+.\.venv\Scripts\python.exe -m source.utils.selftest.selftest_eval
+.\.venv\Scripts\python.exe -m source.utils.selftest.selftest_det
+.\.venv\Scripts\python.exe -m source.utils.selftest.selftest_labels
+.\.venv\Scripts\python.exe -m source.utils.selftest.selftest_shared
 ```
 
 The recorded trainer-side checks were:
@@ -1437,6 +1437,7 @@ The recorded trainer-side checks were:
 | `selftest_det`    |              58 | Detection geometry, detection evaluation and label import |
 | `selftest_labels` |              59 | Unicode normalization and label rules                     |
 | `selftest_shared` |               8 | Shared files match the sibling project                    |
+| `selftest_api`    |             126 | Model-testing API with fake engines (no PaddlePaddle)     |
 
 `selftest_shared` requires the sibling `Synthetic_data` folder.
 
@@ -1486,7 +1487,7 @@ This is the recommended order for a recognition training run.
 ### Step 1 — Check the machine before a long run
 
 ``` powershell
-.\.venv\Scripts\python.exe -m source.core.preflight
+.\.venv\Scripts\python.exe -m source.service.preflight
 ```
 
 The pre-flight check is read-only. It checks items such as:
@@ -1509,7 +1510,7 @@ The project can build a text corpus from the train portion of the
 full-page dataset.
 
 ``` powershell
-.\.venv\Scripts\python.exe -m source.core.build_corpus --gt source/data/hf_pages/gt.jsonl --split-file source/data/hf_pages/split_final.json --qa reports/label_qa/run3/label_qa.tsv --out ../Synthetic_data/source/data/corpus/hf_train_lines.txt
+.\.venv\Scripts\python.exe -m source.service.build_corpus --gt source/data/hf_pages/gt.jsonl --split-file source/data/hf_pages/split_final.json --qa reports/label_qa/run3/label_qa.tsv --out ../Synthetic_data/source/data/corpus/hf_train_lines.txt
 ```
 
 The corpus is text used by the sibling generator to render synthetic
@@ -1538,7 +1539,7 @@ export and validation steps are complete.
 ### Step 4 — Validate recognition data and build the dictionary
 
 ``` powershell
-.\.venv\Scripts\python.exe -m source.core.check_data --stage rec --build-dict
+.\.venv\Scripts\python.exe -m source.service.check_data --stage rec --build-dict
 ```
 
 This command checks the recognition dataset and builds `rec_dict.txt`.
@@ -1561,7 +1562,7 @@ character that is absent from its output dictionary.
 For detection data, the corresponding command is:
 
 ``` powershell
-.\.venv\Scripts\python.exe -m source.core.check_data --stage det
+.\.venv\Scripts\python.exe -m source.service.check_data --stage det
 ```
 
 This detection check has not been run in the recorded project status
@@ -1570,7 +1571,7 @@ because detection labels are not yet available.
 ### Step 5 — Run a smoke test
 
 ``` powershell
-.\.venv\Scripts\python.exe -m source.core.train --stage rec --smoke
+.\.venv\Scripts\python.exe -m source.service.train --stage rec --smoke
 ```
 
 A smoke run uses a very small training setup. Its purpose is to catch
@@ -1584,7 +1585,7 @@ size 8.
 ### Step 6 — Run full recognition training
 
 ``` powershell
-.\.venv\Scripts\python.exe -m source.core.train --stage rec
+.\.venv\Scripts\python.exe -m source.service.train --stage rec
 ```
 
 This is the full recognition training command.
@@ -1613,7 +1614,7 @@ Windows Bash.
 ``` powershell
 $gitBash = ((Get-Command git).Source -replace '\\cmd\\git\.exe$', '') + "\bin\bash.exe"
 $env:PYTHON = "$PWD\.venv\Scripts\python.exe"
-& $gitBash ./source/core/export_model.sh rec best
+& $gitBash ./source/adapters/paddleocr/export_model.sh rec best
 ```
 
 The command exports the selected recognition checkpoint into the run’s
@@ -1628,7 +1629,7 @@ been exported from a completed training run.
 Once both an inference detector and recognizer are available:
 
 ``` powershell
-.\.venv\Scripts\python.exe -m source.services.infer_pipeline --input TEST_IMAGES --output RESULTS --visualize --font BENGALI.ttf
+.\.venv\Scripts\python.exe -m source.service.infer_pipeline --input TEST_IMAGES --output RESULTS --visualize --font BENGALI.ttf
 ```
 
 Replace `TEST_IMAGES` and `BENGALI.ttf` with actual paths.
@@ -1649,7 +1650,7 @@ trained recognizer in the recorded project state.
 ### Step 9 — Evaluate the page predictions
 
 ``` powershell
-.\.venv\Scripts\python.exe -m source.core.eval_pages --pred RESULTS --gt source/data/hf_pages/gt.jsonl --name run1
+.\.venv\Scripts\python.exe -m source.service.eval_pages --pred RESULTS --gt source/data/hf_pages/gt.jsonl --name run1
 ```
 
 Use the development split for model decisions. Do not use the locked
@@ -1750,7 +1751,7 @@ and punctuation can affect it.
 
 ### 14.3 Page-level evaluation
 
-`source/core/eval_pages.py` compares predicted page text with the
+`source/service/eval_pages.py` compares predicted page text with the
 full-page transcript.
 
 It reports:
@@ -1880,7 +1881,7 @@ and writes the original image bytes into the project workspace.
 Example:
 
 ``` powershell
-.\.venv\Scripts\python.exe -m source.core.export_hf_pages --repo swapnil7777/bangla-ocr-dataset --cache-dir source/data/hf_cache --out source/data/hf_pages
+.\.venv\Scripts\python.exe -m source.service.export_hf_pages --repo swapnil7777/bangla-ocr-dataset --cache-dir source/data/hf_cache --out source/data/hf_pages
 ```
 
 The recorded export contained:
@@ -1914,7 +1915,7 @@ that the boxes are correctly placed.
 Example: inspect development pages only.
 
 ``` powershell
-.\.venv\Scripts\python.exe -m source.core.viz_det --gt source/data/hf_pages/gt.jsonl --split-file source/data/hf_pages/split_final.json --only dev --max-images 20 --level line --det-model-dir pretrained/PP-OCRv5_mobile_det_infer --output reports/det_look_dev
+.\.venv\Scripts\python.exe -m source.service.viz_det --gt source/data/hf_pages/gt.jsonl --split-file source/data/hf_pages/split_final.json --only dev --max-images 20 --level line --det-model-dir source/models/pretrained/PP-OCRv5_mobile_det_infer --output reports/det_look_dev
 ```
 
 Use `--only dev` for development inspection. Do not use the locked test
@@ -1923,7 +1924,7 @@ split to tune detector thresholds.
 ### 15.4 Detection evaluation when box labels exist
 
 ``` powershell
-.\.venv\Scripts\python.exe -m source.core.eval_det --gt source/data/det_val.txt --pred RESULTS_DET --name det_run1
+.\.venv\Scripts\python.exe -m source.service.eval_det --gt source/data/det_val.txt --pred RESULTS_DET --name det_run1
 ```
 
 This command requires a real detection label file and predictions at the
@@ -1933,7 +1934,7 @@ line-level labels.
 ### 15.5 Import PPOCRLabel annotations
 
 ``` powershell
-.\.venv\Scripts\python.exe -m source.core.import_ppocrlabel --label source/data/my_pages/Label.txt --image-root source/data/my_pages --out source/data/det_real_train.txt
+.\.venv\Scripts\python.exe -m source.service.import_ppocrlabel --label source/data/my_pages/Label.txt --image-root source/data/my_pages --out source/data/det_real_train.txt
 ```
 
 Run validation without `--out` first if you are checking a new
@@ -1975,7 +1976,7 @@ The items are arranged in reading order.
 The schema is defined in:
 
 ``` text
-source/utils/ocr_schema.py
+source/core/tools/schema/ocr_schema.py
 ```
 
 The pipeline’s `run_pipeline()` function accepts any OCR engine that
@@ -1998,130 +1999,227 @@ the same output format and page evaluator.
 
 ## 17. Project folder structure
 
-The most important rule is that `cfg_train.yml` is the main trainer
-configuration file. Most other folders have a specific responsibility.
+The most important rule is that `source/config/cfg_train.yml` is the main trainer
+configuration file. The code is grouped **by role**, not in one flat folder:
+
+- `service/` holds the commands you run (one CLI per file).
+- `utils/` holds the helper code those commands import.
+- `adapters/` holds the code that talks to something outside the training code
+  (PaddleOCR's own tools, and the model-testing API).
 
 ``` text
 Paddle_OCR/
 │
-├── README_beginner_friendly.md
-├── README_ocr_training.md
-├── CLAUDE.md
-├── MIGRATION.md
-├── requirements.txt
+├── README.md                      this manual
+├── CLAUDE.md                      guidance for Claude Code
+├── MIGRATION.md                   old-layout -> new-layout file map (history)
+├── requirements.txt               pinned venv (pip freeze, 93 packages)
+├── .gitignore / .gitattributes
 │
 ├── source/
+│   ├── adapters/                  bridges to things outside the training code
+│   │   ├── paddleocr/
+│   │   │   ├── export_model.sh        checkpoint -> inference model
+│   │   │   └── setup_check.sh         checks the PaddleOCR install
+│   │   └── api/                   model-testing FastAPI backend
+│   │       ├── main.py                endpoints
+│   │       ├── engine.py              model discovery + cached engines (CUSTOM_MODELS / SETTINGS live here)
+│   │       ├── processing.py          text normalization of recognizer output
+│   │       ├── schemas.py             request/response models
+│   │       └── client.py              HTTP client used by the UI
+│   │
+│   ├── pages/
+│   │   └── model_test.py          Streamlit UI for testing models by hand
+│   │
 │   ├── config/
-│   │   ├── cfg_train.yml
-│   │   ├── cfg_rec.yml
-│   │   ├── cfg_det.yml
-│   │   └── requirements-train.txt
+│   │   ├── cfg_train.yml          the one file you edit
+│   │   ├── cfg_rec.yml            structural template (recognizer)
+│   │   ├── cfg_det.yml            structural template (detector)
+│   │   └── requirements-train.txt old unpinned list (redundant, kept)
+│   │
+│   ├── constants/
+│   │   ├── ocr_constants.py       training limits; re-exports shared_constants
+│   │   └── shared_constants.py    label/dictionary constants (shared copy)
 │   │
 │   ├── core/
-│   │   ├── PaddleOCR/
+│   │   └── tools/schema/
+│   │       └── ocr_schema.py      inference JSON schema 1.0
+│   │
+│   ├── service/                   command-line tools: python -m source.service.<name>
 │   │   ├── train.py
 │   │   ├── check_data.py
 │   │   ├── preflight.py
+│   │   ├── probe_batch_size.py
 │   │   ├── build_corpus.py
+│   │   ├── infer_pipeline.py
 │   │   ├── eval_pages.py
 │   │   ├── eval_det.py
 │   │   ├── viz_det.py
 │   │   ├── label_qa.py
-│   │   ├── export_model.sh
-│   │   └── selftest_*.py
+│   │   ├── check_reading_order.py
+│   │   ├── export_hf_pages.py
+│   │   ├── import_ppocrlabel.py
+│   │   └── PaddleOCR/             PaddleOCR v3.7.0, trimmed (tracked, never edit)
 │   │
-│   ├── utils/
-│   │   ├── unicode_text.py
-│   │   ├── reading_order.py
-│   │   ├── text_metrics.py
-│   │   ├── det_labels.py
-│   │   ├── ocr_schema.py
-│   │   └── ...
+│   ├── utils/                     helper code, grouped by topic
+│   │   ├── common.py              paths such as ROOT, CONFIG_DIR (keep at this depth)
+│   │   ├── text/
+│   │   │   ├── unicode_text.py        Bengali normalization (shared copy)
+│   │   │   ├── reading_order.py       word/line boxes -> page text
+│   │   │   └── text_metrics.py        CER / WER / bootstrap interval
+│   │   ├── det/
+│   │   │   └── det_labels.py          detection labels + polygon geometry
+│   │   ├── viz/
+│   │   │   └── ocr_viz.py             draw OCR results on an image
+│   │   ├── config/
+│   │   │   └── render_config.py       cfg_train.yml + template -> final config
+│   │   └── selftest/
+│   │       ├── testing.py             test helpers (Checker, work folders)
+│   │       └── selftest_{eval,det,api,shared,labels}.py
 │   │
-│   ├── constants/
-│   │   ├── ocr_constants.py
-│   │   └── shared_constants.py
+│   ├── data/                      datasets (git-ignored)
+│   │   ├── hf_pages/                  real page images + gt.jsonl + split_final.json
+│   │   ├── hf_cache/                  Hugging Face Parquet cache
+│   │   ├── synthetic/<run>/           exported synthetic runs + manifest.json
+│   │   └── rec_dict.txt               recognizer dictionary
 │   │
-│   ├── services/
-│   │   └── infer_pipeline.py
-│   │
-│   ├── data/
-│   │   ├── hf_pages/
-│   │   ├── hf_cache/
-│   │   ├── synthetic/
-│   │   └── rec_dict.txt
-│   │
-│   └── models/
-│       └── <run_name>/
+│   └── models/                    (git-ignored)
+│       ├── pretrained/                initial checkpoints + official inference models
+│       │   └── PP-OCRv5_mobile_det_infer/
+│       └── <run>/                     e.g. rec/
 │           ├── rendered_config.yml
 │           ├── train.log
-│           ├── latest.*
-│           ├── best_accuracy.*
+│           ├── latest.* / best_accuracy.*
 │           └── inference/
 │
-├── pretrained/
-│   └── PP-OCRv5_mobile_det_infer/
+├── reports/                       everything else that is produced
+│   ├── data_check/  eval_pages/  eval_det/  label_qa/
+│   ├── probe_logs/  env_freeze/  migration/
+│   ├── api_model_cache/           exported checkpoints for the API (git-ignored)
+│   └── selftest/                  self-test work folders (deleted after each run)
 │
-├── reports/
-│   ├── data_check/
-│   ├── eval_pages/
-│   ├── eval_det/
-│   ├── label_qa/
-│   ├── probe_logs/
-│   └── ...
+├── fixtures/                      pre-generated synthetic pages for the self-tests
+│   ├── det_word_pages/
+│   └── reading_order_pages/
 │
-└── fixtures/
-    └── reading_order_pages/
+├── bangla-fonts/                  Bengali .ttf fonts (git-ignored)
+└── .venv/                         Python environment (git-ignored)
 ```
+
+There are no `__init__.py` files; every folder is a namespace package, so
+always run tools as `python -m source.service.<name>` from the project root.
 
 ### 17.1 Folder responsibilities
 
-| Folder                   | Responsibility                                                       |
-|:-------------------------|:---------------------------------------------------------------------|
-| `source/config/`         | Trainer configuration and official model templates                   |
-| `source/core/`           | Training, data validation, evaluation, export and self-test commands |
-| `source/core/PaddleOCR/` | External PaddleOCR v3.7.0 checkout; do not modify                    |
-| `source/utils/`          | Shared helper code for Unicode, reading order, metrics and schemas   |
-| `source/constants/`      | Project constants and shared constants                               |
-| `source/services/`       | Inference pipeline                                                   |
-| `source/data/`           | Local datasets, labels, caches and recognition dictionary            |
-| `source/models/`         | Per-run checkpoints, logs, rendered configs and exported models      |
-| `pretrained/`            | Official pretrained weights and inference models                     |
-| `reports/`               | Data checks, evaluation results, visualizations and logs             |
-| `fixtures/`              | Small pre-generated examples used by self-tests                      |
+| Folder                       | Responsibility                                                                            |
+|:-----------------------------|:------------------------------------------------------------------------------------------|
+| `source/service/`            | Training, data validation, evaluation, inference and annotation tools (one CLI per file)  |
+| `source/service/PaddleOCR/`  | External PaddleOCR v3.7.0 code, trimmed to what training uses; do not modify              |
+| `source/adapters/paddleocr/` | Shell scripts that cross into PaddleOCR's `tools/` (export, setup check)                  |
+| `source/adapters/api/`       | FastAPI backend for testing models; the only place the UI's requests reach Paddle         |
+| `source/pages/`              | Streamlit test UI; talks to the API only, never imports Paddle                            |
+| `source/config/`             | Trainer configuration and official model templates                                        |
+| `source/constants/`          | Project constants and the shared label constants                                          |
+| `source/core/tools/schema/`  | Inference JSON schema                                                                     |
+| `source/utils/`              | Helper code by topic: text, det, viz, config, selftest                                    |
+| `source/data/`               | Local datasets, labels, caches and the recognition dictionary                             |
+| `source/models/`             | Per-run checkpoints, logs, rendered configs, exports, and the single `pretrained/` folder |
+| `reports/`                   | Data checks, evaluation results, visualizations, logs, self-test work folders             |
+| `fixtures/`                  | Small pre-generated examples used by self-tests                                           |
+| `bangla-fonts/`              | Bengali fonts (git-ignored)                                                               |
 
 Dataset and model folders are intentionally not treated as normal
-source-code files. `source/data/` is git-ignored.
+source-code files; `source/data/` and `source/models/` are git-ignored.
+Do not put other loose folders into `source/models/`.
+
+### 17.2 Shared files and project isolation
+
+Three files are byte-identical copies of the same files in `Synthetic_data`:
+
+``` text
+source/utils/text/unicode_text.py
+source/constants/shared_constants.py
+source/utils/selftest/selftest_labels.py
+```
+
+Edit both copies in the same step. `selftest_shared` fails when they differ,
+and also when any `source.*` import does not resolve inside this project.
 
 ---
 
 ## 18. Important scripts and their responsibilities
 
-| Script                   | What it does                                                                |
-|:-------------------------|:-------|
-| `preflight.py`           | Checks machine state, environment and required data before training         |
-| `check_data.py`          | Validates label files, images, dictionary coverage and synthetic manifests  |
-| `build_corpus.py`        | Builds a text corpus from the train portion of the page transcripts         |
-| `probe_batch_size.py`    | Runs short training probes for possible batch sizes                         |
-| `train.py`               | Renders the final PaddleOCR config and launches training                    |
-| `export_model.sh`        | Converts a checkpoint into an inference model                               |
-| `infer_pipeline.py`      | Runs detection, recognition and reading-order reconstruction on page images |
-| `eval_pages.py`          | Calculates page-level CER/WER and produces detailed reports                 |
-| `eval_det.py`            | Calculates detection precision, recall and H-mean                           |
-| `viz_det.py`             | Runs or visualizes detector boxes on pages                                  |
-| `label_qa.py`            | Compares detected box counts with transcript size                           |
-| `export_hf_pages.py`     | Exports page images and transcripts from the Hugging Face dataset           |
-| `import_ppocrlabel.py`   | Converts PPOCRLabel annotations to the project’s detection label format     |
-| `check_reading_order.py` | Checks reading-order behaviour on labelled layout examples                  |
-| `selftest_eval.py`       | Tests metrics, page evaluation, reading order and split logic               |
-| `selftest_det.py`        | Tests detection geometry, evaluation and annotation import                  |
-| `selftest_labels.py`     | Tests exact Unicode and label-normalization rules                           |
-| `selftest_shared.py`     | Checks that shared files match the sibling project                          |
+Files are listed by folder. All Python tools run from the project root as
+`python -m source.<folder>.<name>`.
+
+### 18.1 `source/service/` — commands you run
+
+| Script                   | What it does                                                                                                 |
+|:-------------------------|:-------------------------------------------------------------------------------------------------------------|
+| `train.py`               | Renders the final PaddleOCR config from `cfg_train.yml` + template and launches PaddleOCR's `tools/train.py` |
+| `check_data.py`          | Validates label files, images, dictionary coverage and synthetic `manifest.json`; builds `rec_dict.txt`      |
+| `preflight.py`           | Read-only machine check before a long run (RAM, disk, GPU, leftover Python processes, data)                  |
+| `probe_batch_size.py`    | Runs short smoke trainings at several batch sizes to find what fits in GPU memory                            |
+| `build_corpus.py`        | Builds a text corpus for `Synthetic_data` from TRAIN transcripts only (drops dev, test and QA-flagged rows)  |
+| `infer_pipeline.py`      | Runs detection + recognition + reading order on a folder of images; `run_pipeline()` accepts any engine     |
+| `eval_pages.py`          | Page-level CER/WER against full-page transcripts, with split and locked-test hash checks                     |
+| `eval_det.py`            | Detection precision, recall and H-mean at IoU 0.5 (no PaddlePaddle needed)                                   |
+| `viz_det.py`             | Runs a detector only, draws boxes, saves JSON and statistics                                                 |
+| `label_qa.py`            | Compares detector box counts with transcript size and flags suspicious (truncated) transcripts               |
+| `check_reading_order.py` | Measures how well `reading_order.py` recovers lines on synthetic pages with a known layout                   |
+| `export_hf_pages.py`     | Exports the Hugging Face page dataset (images + transcripts) for `eval_pages.py`                             |
+| `import_ppocrlabel.py`   | Validates a PPOCRLabel `Label.txt` and converts it to the project's detection label format                   |
+
+### 18.2 `source/adapters/` — bridges and the model-testing API
+
+| File                        | What it does                                                                                                         |
+|:----------------------------|:---------------------------------------------------------------------------------------------------------------------|
+| `paddleocr/export_model.sh` | Converts a checkpoint into an inference model (Bash; refuses to overwrite)                                           |
+| `paddleocr/setup_check.sh`  | Checks that the PaddleOCR folder and configs are in place                                                            |
+| `api/main.py`               | FastAPI app (docs at `/docs`); listens on 127.0.0.1 only, no authentication                                          |
+| `api/engine.py`             | Finds models, exports checkpoints on first use, caches engines; `CUSTOM_MODELS` and `SETTINGS` hold your own paths   |
+| `api/processing.py`         | Normalizes recognizer text (`nfc`, `precomposed` or `raw`) before it is returned                                     |
+| `api/schemas.py`            | Pydantic request/response models of the API                                                                          |
+| `api/client.py`             | HTTP client the UI uses to reach the API (needs only `requests`)                                                     |
+
+### 18.3 `source/pages/`, `source/config/`, `source/constants/`, `source/core/`
+
+| File                                | What it does                                                           |
+|:------------------------------------|:-----------------------------------------------------------------------|
+| `pages/model_test.py`               | Streamlit page: upload an image, see input / boxes / text side by side |
+| `config/cfg_train.yml`              | The master trainer config you edit (knobs, paths, labels, ratios)      |
+| `config/cfg_rec.yml`, `cfg_det.yml` | Structural templates derived from official PP-OCRv5 configs            |
+| `constants/ocr_constants.py`        | Training limits; re-exports the shared constants                       |
+| `constants/shared_constants.py`     | Label and dictionary constants (shared copy)                           |
+| `core/tools/schema/ocr_schema.py`   | Engine-agnostic inference JSON schema 1.0                              |
+
+### 18.4 `source/utils/` — helper code
+
+| File                      | What it does                                                                    |
+|:--------------------------|:--------------------------------------------------------------------------------|
+| `common.py`               | Shared paths (`ROOT`, `CONFIG_DIR`, `DEFAULT_PADDLEOCR_DIR`) and small helpers  |
+| `text/unicode_text.py`    | Bengali label normalization and character classes (shared copy)                 |
+| `text/reading_order.py`   | Turns word/line boxes into page text (`rebuild_page`)                           |
+| `text/text_metrics.py`    | CER, WER and a bootstrap confidence interval                                    |
+| `det/det_labels.py`       | Detection label format and pure-Python polygon geometry                         |
+| `viz/ocr_viz.py`          | Draws OCR results on an image with Pillow                                       |
+| `config/render_config.py` | Merges `cfg_train.yml` and a template into the final PaddleOCR config           |
+
+### 18.5 `source/utils/selftest/` — self-tests (not pytest)
+
+| File                 | What it tests                                                                      |
+|:---------------------|:-----------------------------------------------------------------------------------|
+| `selftest_eval.py`   | Metrics, reading order, `eval_pages`, `export_hf_pages`, splits                    |
+| `selftest_det.py`    | `det_labels`, `eval_det`, `import_ppocrlabel`, `viz_det` (no PaddlePaddle)         |
+| `selftest_api.py`    | The model-testing API with fake engines: validation, safety rules, CER/WER, client |
+| `selftest_labels.py` | Exact values of label constants and `normalize_label` (shared copy)                |
+| `selftest_shared.py` | Shared files identical to `Synthetic_data`, no cross-project import                |
+| `testing.py`         | Helpers for the tests: pass/fail counter, work folders, fixture install            |
 
 Most Python tools can show their command-line options with:
 
 ``` powershell
-.\.venv\Scripts\python.exe -m source.core.<tool_name> --help
+.\.venv\Scripts\python.exe -m source.service.<tool_name> --help
 ```
 
 ---
@@ -2227,13 +2325,14 @@ redistribution.
 Any future plan to publish or distribute a trained model or dataset
 needs a fresh licence review.
 
-### 19.10 No Git repository or CI pipeline
+### 19.10 No CI pipeline
 
-The project was not a Git repository in the recorded status. This means
-there is no normal commit history or automated CI record.
+The project is now a Git repository (branch `paddle`), so code and
+configuration changes have a commit history. There is still no CI: the
+self-tests are run manually.
 
-This is an operational risk: changes to code and configuration may be
-difficult to trace or roll back.
+This is an operational risk: a change can break a tool and nobody finds out
+until the self-tests are run by hand.
 
 ---
 
@@ -2266,9 +2365,9 @@ the proposed value as a verified improvement.
 
 ``` powershell
 $env:PYTHONUTF8 = "1"
-$env:PADDLEOCR_DIR = "$PWD\source\core\PaddleOCR"
+$env:PADDLEOCR_DIR = "$PWD\source\service\PaddleOCR"
 
-.\.venv\Scripts\python.exe -m source.core.preflight
+.\.venv\Scripts\python.exe -m source.service.preflight
 ```
 
 Do not continue if pre-flight reports a failure.
@@ -2288,7 +2387,7 @@ $err = "reports\train_rec_$stamp.err.log"
 
 $p = Start-Process `
     -FilePath "$PWD\.venv\Scripts\python.exe" `
-    -ArgumentList "-m","source.core.train","--stage","rec" `
+    -ArgumentList "-m","source.service.train","--stage","rec" `
     -WorkingDirectory $PWD `
     -RedirectStandardOutput $out `
     -RedirectStandardError $err `
@@ -2354,7 +2453,7 @@ orphan process from the run remains.
 ### Step 6 — Resume an interrupted run
 
 ``` powershell
-.\.venv\Scripts\python.exe -m source.core.train --stage rec --resume
+.\.venv\Scripts\python.exe -m source.service.train --stage rec --resume
 ```
 
 The resume option uses the saved `latest` checkpoint. It should continue
@@ -2370,7 +2469,7 @@ training run in the recorded project status.
 $gitBash = ((Get-Command git).Source -replace '\\cmd\\git\.exe$', '') + "\bin\bash.exe"
 $env:PYTHON = "$PWD\.venv\Scripts\python.exe"
 
-& $gitBash ./source/core/export_model.sh rec best
+& $gitBash ./source/adapters/paddleocr/export_model.sh rec best
 ```
 
 The export script refuses to overwrite an existing `inference` folder.
@@ -2406,10 +2505,10 @@ foreach ($r in 672,680,690,770,780) {
 Run inference using the pretrained detector and the exported recognizer:
 
 ``` powershell
-.\.venv\Scripts\python.exe -m source.services.infer_pipeline `
+.\.venv\Scripts\python.exe -m source.service.infer_pipeline `
     --input reports\dev5_infer\input `
     --output reports\dev5_infer\results `
-    --det-model-dir pretrained\PP-OCRv5_mobile_det_infer `
+    --det-model-dir source\models\pretrained\PP-OCRv5_mobile_det_infer `
     --rec-model-dir source\models\rec\inference `
     --visualize `
     --font "..\Synthetic_data\source\data\fonts\Solaiman Lipi.ttf"
@@ -2421,7 +2520,7 @@ model.
 ### Step 9 — Evaluate only the development pages
 
 ``` powershell
-.\.venv\Scripts\python.exe -m source.core.eval_pages `
+.\.venv\Scripts\python.exe -m source.service.eval_pages `
     --pred reports\dev5_infer\results `
     --gt source\data\hf_pages\gt.jsonl `
     --split-file source\data\hf_pages\split_final.json `
@@ -2552,7 +2651,7 @@ The project should move forward in an order that reduces uncertainty.
 |        7 | Mix real and synthetic recognition crops                           | Reduce the synthetic-to-real gap                                             |
 |        8 | Evaluate the pretrained detector with real polygon labels          | Decide whether detector fine-tuning is needed                                |
 |        9 | Fine-tune the detector only if evaluation shows it is necessary    | Avoid spending annotation and training effort without evidence               |
-|       10 | Add version control and repeatable test execution                  | Protect the project and make experiments traceable                           |
+|       10 | Add CI and repeatable test execution                  | Protect the project and make experiments traceable                           |
 
 ### Decisions that still need an owner
 
@@ -2565,7 +2664,7 @@ The original project notes identify these decisions:
 4.  Should the team accept the current RAM limits, increase the page
     file, or add system RAM?
 5.  What OCR success criteria should be adopted?
-6.  Should both repositories be placed under version control?
+6.  Should `Synthetic_data` also be placed under version control, and should CI run the self-tests?
 
 Possible measurable success criteria include:
 
