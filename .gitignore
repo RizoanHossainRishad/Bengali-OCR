@@ -205,14 +205,15 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
-data/
+data
 
 # --- project split (Paddle_OCR) ---
-# source/core/PaddleOCR/ (PaddleOCR v3.7.0 checkout) is tracked. The generic data/ rule above would otherwise
-# drop ppocr/data/ (the data loaders train.py imports), so re-include every data/ folder inside the checkout.
-!source/core/PaddleOCR/**/data/
-pretrained/
+# source/service/PaddleOCR/ (PaddleOCR v3.7.0, trimmed to ppocr/ + the tools train.py needs) is tracked. The generic
+# data/ rule above would otherwise drop ppocr/data/ (the data loaders train.py imports), so re-include every data/
+# folder inside it.
+!source/service/PaddleOCR/**/data/
 reports/
+# run folders AND the initial checkpoints (source/models/pretrained/) stay local
 source/models/*
 !source/models/.gitkeep
 

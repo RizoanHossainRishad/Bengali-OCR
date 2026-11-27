@@ -1,6 +1,6 @@
 # TEMPLATE: PP-OCRv5 mobile text RECOGNITION (SVTR_LCNet, CTC + NRTR heads).
 # Source: PaddleOCR v3.7.0 (commit b03f46425e8ff4442b268ce449e3eef758146cd4), configs/rec/PP-OCRv5/PP-OCRv5_mobile_rec.yml
-# Do not run this file directly. source/core/train.py renders it with the values from cfg_train.yml.
+# Do not run this file directly. source/service/train.py renders it with the values from cfg_train.yml.
 # Edits vs the official file (everything else is untouched):
 #   1. Global.save_model_dir / save_res_path -> ./source/models/rec
 #   2. Global.character_dict_path -> ./source/data/rec_dict.txt (Bengali + English dictionary built by check_data; the

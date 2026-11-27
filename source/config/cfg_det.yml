@@ -1,6 +1,6 @@
 # TEMPLATE: PP-OCRv5 mobile text DETECTION (DB).
 # Source: PaddleOCR v3.7.0 (commit b03f46425e8ff4442b268ce449e3eef758146cd4), configs/det/PP-OCRv5/PP-OCRv5_mobile_det.yml
-# Do not run this file directly. source/core/train.py renders it with the values from cfg_train.yml.
+# Do not run this file directly. source/service/train.py renders it with the values from cfg_train.yml.
 # Edits vs the official file (everything else is untouched):
 #   1. Global.save_model_dir / save_res_path -> ./source/models/det (no stray ./checkpoints directory)
 #   2. Global.pretrained_model -> full PP-OCRv5_mobile_det weights (the official file starts from the ImageNet-style

@@ -1,7 +1,7 @@
 # =============================================================================
 # MASTER TRAINING CONFIG  --  the one file to edit for every training knob.
 #
-# source/core/train.py reads this file, applies it on top of the structural templates
+# source/service/train.py reads this file, applies it on top of the structural templates
 # (cfg_det.yml / cfg_rec.yml in this folder, derived from the official PP-OCRv5 configs) and
 # writes a fully rendered PaddleOCR config to <output_root>/<run>/rendered_config.yml.
 #
@@ -14,7 +14,7 @@
 paths:
   # Folder that contains tools/train.py (a PaddleOCR checkout, tag v3.7.0, git-ignored, never modified).
   # Overridden by --paddleocr-dir, then by the PADDLEOCR_DIR environment variable.
-  paddleocr_dir: source/core/PaddleOCR
+  paddleocr_dir: source/service/PaddleOCR
   # Image paths inside the label files are resolved relative to data_dir.
   data_dir: source/data
   # ONLY per-run folders live here: <output_root>/<run>/ (det, rec, smoke_*) holds checkpoints, logs, the rendered config and
@@ -23,8 +23,8 @@ paths:
   # Everything else that is produced: data checks, evaluations (eval_pages/, eval_det/), probe logs, label QA, pictures,
   # self-test work folders. Relative to the project root, outside source/.
   reports_root: reports
-  # Official pretrained weights and official inference models (e.g. pretrained/PP-OCRv5_mobile_det_infer/).
-  pretrained_dir: pretrained
+  # Official pretrained weights and official inference models (e.g. source/models/pretrained/PP-OCRv5_mobile_det_infer/).
+  pretrained_dir: source/models/pretrained
 
 # Label conventions. Every label (real or synthetic) must follow ONE normalization form; see unicode_text.normalize_label.
 # check_data.py compares this value with manifest.json of every synthetic run and fails on a mismatch.
@@ -98,7 +98,7 @@ rec:
   train_labels: [source/data/synthetic/rec10k_v1/rec_train.txt]
   val_labels: [source/data/synthetic/rec10k_v1/rec_val.txt]
   train_ratios: null           # same meaning as in det: list parallel to train_labels, each in (0, 1], or null
-  dict_path: source/data/rec_dict.txt   # built by: python -m source.core.check_data --build-dict
+  dict_path: source/data/rec_dict.txt   # built by: python -m source.service.check_data --build-dict
   use_space_char: true         # appends " " to the dictionary
 
   # Recommendation (NOT a verified best): the Devanagari PP-OCRv5 model. Bengali and Devanagari are

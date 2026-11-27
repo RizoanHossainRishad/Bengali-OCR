@@ -7,7 +7,7 @@ character), so they test layout, labels and polygons, not real Bengali glyphs. T
 | Folder | Content | Used by |
 |---|---|---|
 | `det_word_pages/` | run `dt`: 30 word-level det pages (`unit: word`, `punct: attach`), `det_train.txt`, `det_layout.jsonl`, images, manifest | `selftest_det` (copied to `<work>/data/synthetic/dt`) |
-| `reading_order_pages/det_layout.jsonl` | 60 word-level pages, layout only | `selftest_eval` (reading-order accuracy) and `python -m source.core.check_reading_order --layout fixtures/reading_order_pages/det_layout.jsonl` |
+| `reading_order_pages/det_layout.jsonl` | 60 word-level pages, layout only | `selftest_eval` (reading-order accuracy) and `python -m source.service.check_reading_order --layout fixtures/reading_order_pages/det_layout.jsonl` |
 
 Regenerating: from `Synthetic_data`, with the stand-in fonts and the corpus of `source/utils/fake_fonts.py` and its `make_master`, generate
 `det` with `unit: word`, `punct: attach`, `count: 30` (run name `dt`) and `count: 60` (run name `ro_attach`), `val_count: 0`, `seed: 2024`,

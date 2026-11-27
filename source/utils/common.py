@@ -1,4 +1,4 @@
-"""Small helpers shared by the scripts in source/core and source/services."""
+"""Small helpers shared by the scripts in source/service, source/adapters and source/utils."""
 import math
 import subprocess
 from pathlib import Path
@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CONFIG_DIR = ROOT / "source" / "config"
 DEFAULT_MASTER = CONFIG_DIR / "cfg_train.yml"
 # PaddleOCR v3.7.0 checkout, git-ignored; PADDLEOCR_DIR, --paddleocr-dir or paths.paddleocr_dir override it
-DEFAULT_PADDLEOCR_DIR = ROOT / "source" / "core" / "PaddleOCR"
+DEFAULT_PADDLEOCR_DIR = ROOT / "source" / "service" / "PaddleOCR"
 
 
 def abs_path(p):
@@ -40,7 +40,7 @@ def reports_root(master):
 
 def pretrained_dir(master):
     """Downloaded or hand-placed official weights and inference models."""
-    return abs_path(master["paths"].get("pretrained_dir", "pretrained"))
+    return abs_path(master["paths"].get("pretrained_dir", "source/models/pretrained"))
 
 
 def inference_dir(master, run):

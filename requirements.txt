@@ -6,15 +6,19 @@
 # Why --no-deps: every transitive package is pinned below, and albumentations/albucore would otherwise pull in
 # opencv-python-headless, a SECOND cv2 package that overwrites the opencv-contrib-python files. `pip check` therefore reports
 # "requires opencv-python-headless, which is not installed" for albumentations and albucore; that is expected and harmless.
-# Install order: 1) this file  2) the PaddleOCR v3.7.0 checkout in source/core/PaddleOCR (README_ocr_training.md)
+# Install order: 1) this file  2) the PaddleOCR v3.7.0 checkout in source/service/PaddleOCR (README.md)
 #   3) the fribidi DLL fix only if you run the Synthetic_data generator with this venv (Synthetic_data/README.md).
-# Not recordable here (see README_ocr_training.md): the PaddleOCR checkout, PYTHONUTF8 and PADDLEOCR_DIR.
+# Not recordable here (see README.md): the PaddleOCR checkout, PYTHONUTF8 and PADDLEOCR_DIR.
+# 2026-11-27: added for the model-testing UI (source/adapters/api = FastAPI, source/pages = Streamlit): fastapi, uvicorn,
+#   python-multipart, streamlit and their dependencies (19 packages, nothing existing was changed). pip install --no-deps still applies.
 aiohappyeyeballs==2.7.1
 aiohttp==3.14.5
 aiosignal==1.4.0
 aistudio_sdk==0.3.9
 albucore==0.0.24
 albumentations==2.0.8
+altair==6.3.0
+annotated-doc==0.0.7
 annotated-types==0.8.0
 anyio==4.12.1
 attrs==26.1.0
@@ -28,6 +32,7 @@ colorama==0.4.6
 colorlog==6.12.0
 crc32c==2.9.post0
 cryptography==50.0.2
+fastapi==0.165.0
 filelock==4.2.11
 fonttools==4.68.0
 frozenlist==1.8.0
@@ -43,11 +48,17 @@ huggingface_hub==2.4.0
 idna==3.20
 ImageIO==2.38.2
 imagesize==2.0.1
+itsdangerous==2.2.0
+Jinja2==3.1.6
+jsonschema==4.26.0
+jsonschema-specifications==2025.9.1
 lazy-loader==0.6
 lmdb==3.0.0
+MarkupSafe==3.0.4
 modelscope==1.40.3
 modelscope-hub==0.7.1
 multidict==7.2.1
+narwhals==2.29.0
 networkx==3.6.1
 numpy==2.3.5
 nvidia-cublas-cu12==12.6.4.1
@@ -59,6 +70,7 @@ nvidia-cusolver-cu12==11.7.1.2
 nvidia-cusparse-cu12==12.5.4.2
 nvidia-nvjitlink-cu12==12.9.86
 opencv-contrib-python==4.10.0.84
+opentelemetry-api==1.45.2
 opt-einsum==3.3.0
 packaging==26.3
 paddleocr==3.7.0
@@ -77,12 +89,16 @@ pycparser==3.12
 pycryptodome==4.5.0
 pydantic==2.14.3
 pydantic_core==2.50.4
+pydeck==0.9.3
 pypdfium2==5.15.2
 python-bidi==0.6.12
 python-dateutil==4.0.0
+python-multipart==0.0.34
 PyYAML==6.0.2
 RapidFuzz==3.14.6
+referencing==0.37.0
 requests==2.34.2
+rpds-py==2026.9.1
 ruamel.yaml==0.19.1
 safetensors==0.7.0
 scikit-image==0.26.0
@@ -91,6 +107,8 @@ setuptools==84.2.1
 shapely==2.2.0
 simsimd==6.5.16
 six==1.17.0
+starlette==1.10.0
+streamlit==1.67.0
 stringzilla==5.3.2
 tifffile==2026.11.16
 tqdm==4.70.1
@@ -100,5 +118,8 @@ typing_extensions==4.16.0
 tzdata==2026.6
 ujson==6.1.0
 urllib3==2.8.0
+uvicorn==0.54.0
+watchdog==7.1.1
 wcwidth==0.9.4
+websockets==17.4
 yarl==1.25.1
