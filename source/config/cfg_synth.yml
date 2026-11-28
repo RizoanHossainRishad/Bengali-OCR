@@ -154,17 +154,17 @@ synth:
       # GEOMETRIC (move pixels, labels follow automatically; applied first). All off until you set enabled: true
       scaling:             {enabled: false, prob: 0.5, scale_x: [0.85, 1.15], scale_y: [0.85, 1.15], keep_aspect: false}  # zoom / stretch; different x and y factors change letter shapes (keep_aspect: true = same factor)
       rotation:            {enabled: false, prob: 0.5, max_angle: 3.0}                                                    # tilt by up to +- max_angle degrees; the canvas grows so nothing is cut
-      perspective:         {enabled: false, prob: 0.5, strength: 0.04}                                                    # camera from the side; each corner moves up to strength x image size (max 0.3)
-      random_crop:         {enabled: false, prob: 0.5, max_fraction: 0.08}                                                # trim margins up to max_fraction per side; never cuts into text
-      elastic:             {enabled: false, prob: 0.3, alpha: 4.0, cell: 24}                                              # wavy distortion, alpha = biggest push in px, cell = wave size in px; NOT allowed for det with boxes
+      perspective:         {enabled: false, prob: 0.1, strength: 0.02}                                                    # camera from the side; each corner moves up to strength x image size (max 0.3)
+      random_crop:         {enabled: false, prob: 0.01, max_fraction: 0.08}                                                # trim margins up to max_fraction per side; never cuts into text
+      elastic:             {enabled: false, prob: 0.01, alpha: 4.0, cell: 24}                                              # wavy distortion, alpha = biggest push in px, cell = wave size in px; NOT allowed for det with boxes
       # PHOTOMETRIC (colours / sharpness; applied after the geometric ones). Values below = the 'medium' preset
-      gaussian_blur:       {enabled: true, prob: 0.45, sigma: [0.3, 1.2]}                                                 # out-of-focus camera
+      gaussian_blur:       {enabled: true, prob: 0.30, sigma: [0.3, 0.9]}                                                 # out-of-focus camera
       motion_blur:         {enabled: true, prob: 0.08}                                                                    # shaky hand (5x5 line kernel)
       shadow:              {enabled: true, prob: 0.2, strength: [0.15, 0.55]}                                             # uneven lighting, a dark ramp across the image
       ink_bleed:           {enabled: true, prob: 0.15}                                                                    # worn print, strokes 1 px thicker or thinner (skipped on crops under 28 px high)
-      gaussian_noise:      {enabled: true, prob: 0.45, sigma: [3, 12], color_prob: 0.3}                                   # sensor grain; color_prob = chance the noise differs per colour channel
-      speckle:             {enabled: true, prob: 0.1, fraction: [0.0005, 0.01]}                                           # black / white dust; fraction = share of pixels
-      low_resolution:      {enabled: true, prob: 0.315, scale: [0.55, 0.85]}                                              # shrink to this share of the size, then enlarge
-      jpeg:                {enabled: true, prob: 0.45, quality: [35, 90]}                                                 # compression artefacts (lower quality = stronger)
+      gaussian_noise:      {enabled: true, prob: 0.30, sigma: [3, 10], color_prob: 0.3}                                   # sensor grain; color_prob = chance the noise differs per colour channel
+      speckle:             {enabled: true, prob: 0.08, fraction: [0.0002, 0.003]}                                           # black / white dust; fraction = share of pixels
+      low_resolution:      {enabled: true, prob: 0.2, scale: [0.55, 0.85]}                                              # shrink to this share of the size, then enlarge
+      jpeg:                {enabled: true, prob: 0.25, quality: [35, 90]}                                                 # compression artefacts (lower quality = stronger)
       brightness_contrast: {enabled: true, prob: 0.45, contrast: [0.75, 1.15], brightness: [0.8, 1.18]}                   # 1.0 = unchanged; [1, 1] leaves one of the two alone
       fade:                {enabled: true, prob: 0.1, amount: [0.2, 0.5]}                                                 # faded print, pull colours toward the mean
