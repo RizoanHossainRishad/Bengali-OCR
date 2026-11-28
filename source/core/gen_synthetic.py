@@ -43,12 +43,11 @@ from source.constants.ocr_constants import (
     SYNTH_DET_IMAGE_EXT,
     SYNTH_REC_IMAGE_EXT,
 )
+from source.core.augmentations import LEVELS, build_pipeline, describe_all, validate_augmentations
 from source.utils.common import abs_path, describe, load_master, ROOT
 from source.utils.synth_render import (
     FontBank,
-    NOISE_LEVELS,
     bengali_shaping_available,
-    degrade,
     draw_mask,
     draw_word_line,
     make_background,
@@ -85,6 +84,7 @@ def init_state(cfg, bank, samplers, data_dir, out_dir):
         cfg=cfg, bank=bank, data_dir=Path(data_dir), out_dir=Path(out_dir), samplers=samplers,
         bg_files=load_backgrounds(abs_path(cfg["backgrounds_dir"]) if cfg.get("backgrounds_dir") else None),
         bg_share=cfg.get("backgrounds_share", 0.3),
+        aug={stage: build_pipeline(cfg, stage) for stage in ("rec", "det")},
     )
 
 
@@ -163,9 +163,10 @@ def make_rec(job, keep_image=False):
                 continue
             bg, mean = make_background(w, h, rng, np_rng, st["bg_files"], st["bg_share"])
             bg.paste(pick_fg(mean, rng), (px, py, px + mask.width, py + mask.height), mask)
-            img = degrade(bg, rng, np_rng, rc["augment_prob"], rc["noise_level"])
+            ink_box = [(px, py), (px + mask.width, py), (px + mask.width, py + mask.height), (px, py + mask.height)]
+            img, _, _ = st["aug"]["rec"].apply(bg, rng, np_rng, ink_box, mean, max_aspect)
             res = {"ok": True, "kind": kind_used, "text": text, "fonts": "+".join(i.name for _, i in plan),
-                   "size": size, "w": w, "h": h, "rejects": dict(rejects)}
+                   "size": size, "w": img.width, "h": img.height, "rejects": dict(rejects)}
             if keep_image:
                 res["image"] = img
                 return res
@@ -212,6 +213,20 @@ def _fit_line(sampler, bank, rng, size, prefer, max_w, nukta, unit="line", polic
             return None
         text = " ".join(words[:-1])
     return None
+
+
+def _refresh_boxes(anns, layout_boxes, new_points, size):
+    """After a geometric augmentation: write the moved corners back into the labels (4 per box, same order), keep them
+    inside the image, and re-decide which boxes are now too small (< DET_MIN_TEXT_SIZE) and must read '###'."""
+    width, height = size
+    for i, (ann, lb) in enumerate(zip(anns, layout_boxes)):
+        pts = [[int(round(min(max(x, 0), width - 1))), int(round(min(max(y, 0), height - 1)))]
+               for x, y in new_points[4 * i:4 * i + 4]]
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        tiny = min(max(xs) - min(xs), max(ys) - min(ys)) < DET_MIN_TEXT_SIZE
+        ann["points"], lb["points"] = pts, pts
+        ann["transcription"] = "###" if tiny else lb["text"]
+        lb["ignored"] = bool(tiny)
 
 
 def make_det(job, keep_image=False):
@@ -308,9 +323,13 @@ def make_det(job, keep_image=False):
         if not block_texts:
             rejects["page_without_text"] += 1
             continue
-        img = degrade(page, rng, np_rng, dc["augment_prob"], dc["noise_level"])
+        box_points = [tuple(pt) for a in anns for pt in a["points"]]  # every corner, 4 per box, so geometry can carry them along
+        img, new_points, moved = st["aug"]["det"].apply(page, rng, np_rng, box_points, mean)
+        if moved:
+            _refresh_boxes(anns, layout_boxes, new_points, img.size)
+            page_mask = None  # no longer lines up with the augmented page
         page_text = "\n".join(bt for _, _, bt in sorted(block_texts))
-        res = {"ok": True, "w": W, "h": H, "boxes": len(anns), "kinds": kinds, "rejects": dict(rejects), "page_text": page_text,
+        res = {"ok": True, "w": img.width, "h": img.height, "boxes": len(anns), "kinds": kinds, "rejects": dict(rejects), "page_text": page_text,
                "anns": anns, "layout": {"lines": layout_lines, "boxes": layout_boxes},
                "ignored": sum(a["transcription"] == "###" for a in anns),
                "punct_boxes": sum(b["punct"] for b in layout_boxes),
@@ -352,8 +371,8 @@ def validate_cfg(cfg):
     for sec, c in (("rec", rc), ("det", dc)):
         if not 0 <= c["augment_prob"] <= 1:
             problems.append(f"synth.{sec}.augment_prob must be within [0, 1]")
-        if c["noise_level"] not in NOISE_LEVELS:
-            problems.append(f"synth.{sec}.noise_level must be one of {sorted(NOISE_LEVELS)}")
+        if c["noise_level"] not in LEVELS:
+            problems.append(f"synth.{sec}.noise_level must be one of {LEVELS}")
     if cfg.get("unit", "line") not in SYNTH_UNITS:
         problems.append(f"synth.unit must be one of {SYNTH_UNITS}")
     if cfg.get("punct", DEFAULT_PUNCT) not in SYNTH_PUNCT_POLICIES:
@@ -364,6 +383,7 @@ def validate_cfg(cfg):
         problems.append("synth.backgrounds_share must be within [0, 1]")
     if not isinstance(dc.get("boxes", True), bool):
         problems.append("synth.det.boxes must be true or false")
+    problems += validate_augmentations(cfg)
     stages_cfg = cfg.get("stages", {"rec": True, "det": True})
     if not isinstance(stages_cfg, dict) or set(stages_cfg) - {"rec", "det"} or not all(isinstance(v, bool) for v in stages_cfg.values()):
         problems.append("synth.stages must look like {rec: true, det: false}")
@@ -821,6 +841,9 @@ def run_generation(ctx, workers, run):
            f"fonts: {len(bank.fonts)} usable ({sum(f.bn_ok for f in bank.fonts)} Bengali-capable) from {ctx['fonts_dir']}",
            f"corpus: {len(corpus.files)} file(s) train {corpus.size('train')} val {corpus.size('val')}",
            "synth config used:", yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False)]
+    for stage in ctx["stages"]:
+        rep.append(f"augmentations used for {stage}:")
+        rep += build_pipeline(cfg, stage).describe()
     snippet, measured = [], {}
     for stage in ctx["stages"]:
         c = cfg[stage]
@@ -860,7 +883,8 @@ def main():
                     help="write <output_root>/_preview/fonts_NN.png (every usable font with a sample line) and exit")
     ap.add_argument("--run-name", default=None, help="output folder name under synth.output_root")
     ap.add_argument("--layout", choices=["run", "flat"], default=None, help="override synth.layout")
-    ap.add_argument("--noise-level", choices=sorted(NOISE_LEVELS), default=None, help="override both stages' noise_level")
+    ap.add_argument("--noise-level", choices=LEVELS, default=None, help="override both stages' noise_level (a preset, or custom = use the augmentations tables)")
+    ap.add_argument("--list-augmentations", action="store_true", help="print every augmentation with its defaults and exit")
     ap.add_argument("--unit", choices=list(SYNTH_UNITS), default=None,
                     help="line: one text line per crop/polygon (default). word: one word per crop/polygon")
     ap.add_argument("--punct", choices=list(SYNTH_PUNCT_POLICIES), default=None,
@@ -869,6 +893,9 @@ def main():
     ap.add_argument("--det-count", type=int, default=None)
     ap.add_argument("--workers", type=int, default=None)
     args = ap.parse_args()
+    if args.list_augmentations:
+        print("\n".join(describe_all()))
+        return
 
     master = load_master(args.config)
     cfg = yaml.safe_load(yaml.safe_dump(master["synth"]))  # deep copy

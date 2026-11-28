@@ -1,4 +1,6 @@
-"""Drawing for synthetic OCR data: font bank, text-line masks, backgrounds, light degradations.
+"""Drawing for synthetic OCR data: font bank, text-line masks, backgrounds, polygon maths.
+
+Image augmentations (noise, blur, rotation ...) live in source/core/augmentations/, not here.
 
 Only Pillow + numpy + fontTools are used. Text is shaped by Pillow's raqm/HarfBuzz layout, which is what makes
 Bengali conjuncts form; `bengali_shaping_available()` reports whether this Pillow build has it.
@@ -11,14 +13,13 @@ Fonts are validated up front with fontTools:
     rejected by the first rule.
 """
 import hashlib
-import io
 import math
 import re
 from pathlib import Path
 
 import numpy as np
 from fontTools.ttLib import TTFont
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, features
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, features
 
 from source.constants.ocr_constants import FONT_EXTENSIONS, GSUB_BENGALI_TAGS, HASANTA, NUKTA, ZWJ, ZWNJ
 from source.utils.synth_text import (
@@ -390,84 +391,6 @@ def make_background(w, h, rng, np_rng, bg_files, share=0.3):
     if kind >= 0.7:
         img = img.filter(ImageFilter.GaussianBlur(0.8))
     return img, base
-
-
-# ---------------------------------------------------------------------------------------- degradations
-# Noise presets. Each effect fires independently with probability `p`; the ranges are drawn uniformly per image.
-# "medium" is the default. PaddleOCR's own RecAug/RecConAug add geometric and colour augmentation on top at training
-# time, so these presets only cover photometric damage (print, scan and camera defects), never geometry: a rotation
-# here would invalidate detection polygons.
-NOISE_LEVELS = {
-    "off":    None,
-    "mild":   dict(p=0.30, blur=(0.3, 0.8), noise=(2, 6), scale=(0.70, 0.90), jpeg=(55, 92), contrast=(0.85, 1.10),
-                   shadow=0.0, motion=0.0, speckle=0.0, bleed=0.0, fade=0.0),
-    "medium": dict(p=0.45, blur=(0.3, 1.2), noise=(3, 12), scale=(0.55, 0.85), jpeg=(35, 90), contrast=(0.75, 1.15),
-                   shadow=0.20, motion=0.08, speckle=0.10, bleed=0.15, fade=0.10),
-    "heavy":  dict(p=0.65, blur=(0.6, 1.8), noise=(8, 26), scale=(0.40, 0.75), jpeg=(15, 70), contrast=(0.55, 1.10),
-                   shadow=0.45, motion=0.25, speckle=0.35, bleed=0.30, fade=0.30),
-}
-
-
-def _line_kernel(rng):
-    """5x5 line kernel for directional (motion) blur: horizontal, vertical or one of the diagonals."""
-    k = [0] * 25
-    kind = rng.choice(["h", "v", "d1", "d2"])
-    for i in range(5):
-        idx = {"h": 2 * 5 + i, "v": i * 5 + 2, "d1": i * 5 + i, "d2": i * 5 + (4 - i)}[kind]
-        k[idx] = 1
-    return ImageFilter.Kernel((5, 5), k, scale=5)
-
-
-def degrade(img, rng, np_rng, prob, level="medium"):
-    """Photometric damage at a chosen strength. `prob` is the chance an image is touched at all; `level` is one of
-    NOISE_LEVELS and sets how many effects fire and how strong they are."""
-    cfg = NOISE_LEVELS[level]
-    if cfg is None or rng.random() >= prob:
-        return img
-    h = img.height
-    p = cfg["p"]
-    if rng.random() < p:
-        hi = min(cfg["blur"][1], max(cfg["blur"][0] + 0.1, h / 30))  # a small crop cannot take a big blur
-        img = img.filter(ImageFilter.GaussianBlur(rng.uniform(cfg["blur"][0], hi)))
-    if rng.random() < cfg["motion"]:
-        img = img.filter(_line_kernel(rng))
-    if rng.random() < cfg["shadow"]:  # uneven illumination: a smooth dark ramp across the image
-        yy, xx = np.mgrid[0:img.height, 0:img.width].astype(np.float32)
-        ang = rng.uniform(0, 2 * math.pi)
-        ramp = xx * math.cos(ang) + yy * math.sin(ang)
-        ramp = (ramp - ramp.min()) / max(1e-6, ramp.max() - ramp.min())
-        arr = np.asarray(img).astype(np.float32) * (1 - rng.uniform(0.15, 0.55) * ramp)[..., None]
-        img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGB")
-    if rng.random() < cfg["bleed"] and h >= 28:  # ink bleed / worn print: thicken or thin the strokes by one pixel
-        dark_text = luminance(tuple(np.asarray(img).reshape(-1, 3).mean(axis=0))) > 128
-        img = img.filter(ImageFilter.MinFilter(3) if (dark_text == (rng.random() < 0.7)) else ImageFilter.MaxFilter(3))
-    if rng.random() < p:
-        arr = np.asarray(img).astype(np.float32)
-        sigma = rng.uniform(*cfg["noise"])
-        shape = arr.shape if rng.random() < 0.3 else arr.shape[:2] + (1,)  # per-channel colour noise or grey noise
-        img = Image.fromarray(np.clip(arr + np_rng.normal(0, sigma, shape), 0, 255).astype(np.uint8), "RGB")
-    if rng.random() < cfg["speckle"]:  # salt-and-pepper dust
-        arr = np.asarray(img).copy()
-        n = int(arr.shape[0] * arr.shape[1] * rng.uniform(0.0005, 0.01 if cfg["speckle"] < 0.2 else 0.02))
-        ys, xs = np_rng.integers(0, arr.shape[0], n), np_rng.integers(0, arr.shape[1], n)
-        arr[ys, xs] = np_rng.choice([0, 255], size=(n, 1))
-        img = Image.fromarray(arr, "RGB")
-    if rng.random() < p * 0.7:  # low resolution: shrink then enlarge
-        f = rng.uniform(*cfg["scale"])
-        small = img.resize((max(8, int(img.width * f)), max(8, int(img.height * f))), Image.BILINEAR)
-        img = small.resize(img.size, Image.BILINEAR)
-    if rng.random() < p:
-        buf = io.BytesIO()
-        img.save(buf, "JPEG", quality=rng.randint(*cfg["jpeg"]))
-        buf.seek(0)
-        img = Image.open(buf).convert("RGB")
-    if rng.random() < p:
-        img = ImageEnhance.Contrast(img).enhance(rng.uniform(*cfg["contrast"]))
-        img = ImageEnhance.Brightness(img).enhance(rng.uniform(0.80, 1.18))
-    if rng.random() < cfg["fade"]:  # faded print: pull everything toward the mean colour
-        mean = Image.new("RGB", img.size, tuple(int(v) for v in np.asarray(img).reshape(-1, 3).mean(axis=0)))
-        img = Image.blend(img, mean, rng.uniform(0.2, 0.5))
-    return img
 
 
 # ---------------------------------------------------------------------------------------- polygon maths

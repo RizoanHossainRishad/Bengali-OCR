@@ -8,7 +8,7 @@ files exist as identical copies in both projects (`source\utils\text\unicode_tex
 
 **Contents:** "Run it" (step-by-step recognition and detection pipelines), 0 concepts, theory, code walkthrough and how the generator works, 1 install, 2 inputs and what to collect for 100,000+ samples, 3 choosing what to generate
 (recognition / detection / both, boxes on or off), 4 `check.py`, 5 every command, 6 run folder and manifest, 7 layout and file structure,
-8 `cfg_synth.yml` reference, 9 reference (fonts, corpus, noise, word units), 10 pitfalls.
+8 `cfg_synth.yml` reference, 9 reference (fonts, corpus, noise, word units), 10 pitfalls. Part 0.6 explains every image augmentation and how to switch each one on or off.
 
 All commands below are **Windows PowerShell**, run from the project root (`Synthetic_data\`). Each command is marked
 **verified: ran** (executed during the 2026-11-18 session with these arguments; the shell lines `$env:...` and `.\.venv\...` were
@@ -53,7 +53,7 @@ page about 150 KB, generation time per page not measured at scale. The bottlenec
 
 At the current corpus a 100,000-sample run reuses each line about 3.9 times and English text repeats heavily; `check.py inputs --target 100000` reports this number for any corpus.
 
-**Quality gates.** `check.py inputs` (before), `check.py run` (after), the self-tests (62 checks, 67 with real fonts, plus label rules and project isolation), and the trainer's own
+**Quality gates.** `check.py inputs` (before), `check.py run` (after), the self-tests (62 generator checks, 67 with real fonts, 37 augmentation checks, plus label rules and project isolation), and the trainer's own
 `check_data`, which reads `manifest.json` and fails on a mismatch in normalization, dictionary hash or label checksums.
 
 **Risk register.**
@@ -75,6 +75,8 @@ At the current corpus a 100,000-sample run reuses each line about 3.9 times and 
 2. **Target sizes**: how many recognition crops and detection pages, and in what text mix (`text_mix`).
 3. **Line or word units**: `unit: line` (default, what the trainer currently uses) or `word` (one crop / box per word; selftested, no large run).
 4. **Whether to generate detection data now**: it only matters if the pretrained detector is judged insufficient on real pages.
+
+**New to the code?** Read `docs\CODE_GUIDE.md` first: a plain-language tour of the system diagram, the code layout and how one image is made.
 
 ### Your first day (new engineer checklist)
 
@@ -152,14 +154,14 @@ the corpus is too small for that many samples: the model will memorize sentences
 
 | Level | Command | What to look at | Pass condition |
 |---|---|---|---|
-| 2 Switch | nothing to edit: `--stage rec` already selects recognition. Optional knobs in `cfg_synth.yml`: `synth.rec.count`, `synth.rec.chars_max` (keep about 30), `synth.rec.noise_level`, `synth.text_mix` | - | `rec:` block equals the trainer's `rec.image_*` and `nukta_form` equals the trainer's `labels.nukta_form` |
+| 2 Switch | nothing to edit: `--stage rec` already selects recognition. Optional knobs in `cfg_synth.yml`: `synth.rec.count`, `synth.rec.chars_max` (keep about 30), `synth.rec.noise_level`, `synth.rec.augmentations` (switch each augmentation on or off, part 0.6), `synth.text_mix` | - | `rec:` block equals the trainer's `rec.image_*` and `nukta_form` equals the trainer's `labels.nukta_form` |
 | 3 Preview | `.\.venv\Scripts\python.exe -m source.core.gen_synthetic --stage rec --preview 12` | open `source\output\_preview\rec.png` (overwritten each time) | letters are not boxes, conjuncts look joined, text is readable, noise is not destroying the glyphs |
 | 4 Generate | `.\.venv\Scripts\python.exe -m source.core.gen_synthetic --stage rec --rec-count 20000 --run-name rec20k_v1` | `source\output\rec20k_v1\generation_report.txt` | the run folder is new (an existing name stops the run before anything is written) |
 | 5 Check | `.\.venv\Scripts\python.exe -m source.core.check run rec20k_v1` | warnings list | exit code 0 |
 | 6 Export | `.\.venv\Scripts\python.exe -m source.core.export_to_trainer --run rec20k_v1` | `Paddle_OCR\source\data\synthetic\rec20k_v1\` | `export_checksums.sha256` exists; the trainer's `check_data` then passes |
 
 Word-level crops instead of line-level: add `--unit word --punct attach` (or `split`) at Level 4 (**selftested, no large run**; trade-offs in section 9).
-Heavier or lighter noise: `--noise-level mild|medium|heavy`. The validation size comes from `synth.rec.val_count` (no flag for it).
+Heavier or lighter noise: `--noise-level mild|medium|heavy`; single augmentations (blur, JPEG, rotation, perspective ...) are switched and tuned in `cfg_synth.yml` (part 0.6). The validation size comes from `synth.rec.val_count` (no flag for it).
 Run size reference: 10,000 crops took 26 s with 4 workers and about 170 MB (**ran**); 20,000 is **estimate** twice that.
 
 ### Quest B: detection data (pages + boxes + text)
@@ -173,7 +175,7 @@ Run size reference: 10,000 crops took 26 s with 4 workers and about 170 MB (**ra
 
 | Level | Command | What to look at | Pass condition |
 |---|---|---|---|
-| 2 Switch | `--stage det` selects detection. Optional knobs: `synth.det.count`, `synth.det.val_count`, `synth.det.blocks`, `synth.det.font_size` (min 14 or more), `synth.det.max_rotation`, `synth.det.distractors`, `synth.det.boxes` (true = coordinates written) | - | `synth.det.boxes: true` for a real detector set |
+| 2 Switch | `--stage det` selects detection. Optional knobs: `synth.det.count`, `synth.det.val_count`, `synth.det.blocks`, `synth.det.font_size` (min 14 or more), `synth.det.max_rotation`, `synth.det.distractors`, `synth.det.augmentations` (blur, noise, perspective ... on or off, part 0.6), `synth.det.boxes` (true = coordinates written) | - | `synth.det.boxes: true` for a real detector set |
 | 3 Preview | `.\.venv\Scripts\python.exe -m source.core.gen_synthetic --stage det --preview 6` | open `source\output\_preview\det.png` | boxes hug the ink including the headline (matra) and marks below the baseline; distractor shapes have no box |
 | 4 Generate | `.\.venv\Scripts\python.exe -m source.core.gen_synthetic --stage det --det-count 1000 --run-name det1k_v1` | `generation_report.txt`, one image from `source\output\det1k_v1\det\images\` | new run folder; `det_train.txt` has one JSON list per page |
 | 5 Check | `.\.venv\Scripts\python.exe -m source.core.check run det1k_v1` | warnings | exit code 0 (every box has text, at least 4 points, non-zero size, inside the image) |
@@ -242,7 +244,7 @@ path starts with the label prefix and the run name.
         v                                                                                 |
  background + ink colour (procedural paper, or one of your background images)             |
         v                                                                                 |
- degrade         photometric noise only: blur, grain, JPEG, uneven light, ink bleed ...   |
+ augment         source\core\augmentations: geometric (optional, off by default) then photometric (blur, grain, JPEG ...)   |
         v                                                                                 v
  image file  +  label line (text for rec; polygons + text for det)  ->  rec_*.txt / det_*.txt  +  manifest.json
 ```
@@ -258,8 +260,9 @@ path starts with the label prefix and the run name.
   byte-identical files, and a rejected sample is retried with a new `attempt` (up to 10 times for recognition, 3 for detection).
 - **Train / validation split (read):** a corpus line goes to validation when `crc32(line) % 100 < val_percent` (default 2%), so the same line is never in
   both. The synthetic validation files are a debugging signal only: never choose a checkpoint with them.
-- **Only photometric noise** is added to images, never geometric (rotation, perspective), because that would make the stored polygons wrong. The trainer adds
-  geometric augmentation itself at training time.
+- **Photometric noise by default, geometric only if you ask.** Blur, grain, JPEG and similar effects are on (preset `medium`). Geometric effects (rotation, perspective,
+  scaling, random crop, elastic) are **off** in every preset; when you switch one on, the text corners are moved with the picture, so crops and boxes stay correct
+  (part 0.6). The trainer also adds its own geometric augmentation at training time, so start with them off.
 
 ### 0.3 What synthetic data can and cannot do
 
@@ -304,8 +307,9 @@ with the same angle. Boxes smaller than 8 px are written as `###` (ignore) becau
    +--------------------+                     +--------------------+
 ```
 
-**Why only photometric noise.** Blur, grain, JPEG, uneven light and ink bleed change colors, not geometry, so stored text and polygons stay correct. A rotation or
-perspective warp would move the pixels but not the stored polygon. The trainer applies geometric augmentation itself, on the image and its label together, at training time.
+**Photometric first, geometric only when asked.** Blur, grain, JPEG, uneven light and ink bleed change colors, not geometry, so stored text and polygons stay correct without any extra work.
+A rotation or perspective warp moves the pixels, so a stored polygon would be wrong unless it is moved too. That is why geometric augmentations are off by default and, when you switch one on,
+carry the text corners along (details and guarantees in part 0.6). The trainer also applies geometric augmentation itself, on the image and its label together, at training time; stacking both can be too much.
 
 **Why every sample is reproducible.** Each sample draws from its own random generator seeded by `"<seed>:<stage>:<split>:<index>:<attempt>"`. The result does not depend on how many
 workers ran or in which order, so a run can be repeated byte for byte, and a failed sample is retried with a new `attempt` instead of shifting every later sample.
@@ -369,7 +373,7 @@ Workers finish in any order (`imap_unordered`); results are sorted by `(split, i
      -> draw_mask(): Pillow+raqm shapes the text -> ink mask
      -> crop wider than max_aspect?  drop the LAST WORD and draw again (single word -> reject)
      -> make_background()  (crop of your photo with probability backgrounds_share, else procedural)
-     -> paste ink in a contrast colour (pick_fg) -> degrade() (photometric noise) -> save PNG, return label text
+     -> paste ink in a contrast colour (pick_fg) -> augment (geometric if enabled, then photometric noise) -> save PNG, return label text
 ```
 
 **Step 4: `make_det(job)`: one detection page.**
@@ -383,7 +387,7 @@ Workers finish in any order (`imap_unordered`); results are sorted by `(split, i
       try 25 random positions that do not overlap an earlier block   (none free -> block dropped, "no_free_space")
       paste ink onto the page; a box smaller than 8 px is written as "###"
   no text block placed at all -> reject the page and retry (up to DET_ATTEMPTS)
-  degrade() -> save JPG -> label = JSON list of {"transcription", "points"}  (or only the page text when boxes are off)
+  augment (box corners move with the page if a geometric augmentation fired) -> save JPG -> label = JSON list of {"transcription", "points"}  (or only the page text when boxes are off)
 ```
 
 **Where the randomness lives.** `_rng(stage, split, idx, attempt)` returns a `random.Random` and a numpy generator seeded from `"<seed>:<stage>:<split>:<idx>:<attempt>"`. Every
@@ -397,12 +401,151 @@ module would silently break reproducibility (and you would have to bump `GENERAT
 | which sentences / numbers appear | `synth_text.py`: `Corpus`, `TextSampler`, `numeric_text`, `tokenize` | keep `normalize_label` (shared file) in the path |
 | fonts: which are used, how a line is drawn | `synth_render.py`: `scan_fonts`, `FontBank.plan`, `draw_mask`, `draw_word_line` | every code point must be covered by the chosen font |
 | background look | `synth_render.py`: `make_background`, `load_backgrounds` | changing the draw order changes output for the same seed |
-| noise | `synth_render.py`: `NOISE_LEVELS`, `degrade` | photometric only, never geometric |
+| any augmentation (blur, noise, rotation ...) | `source\core\augmentations\`: `photometric.py`, `geometric.py`, `presets.py`, `pipeline.py` | a geometric one must carry the `pts` it receives; run `selftest_augmentations` |
 | page layout, distractors, box rules | `gen_synthetic.py`: `make_det`, `_fit_line` | boxes must stay inside the image; the `###` rule is for boxes under 8 px |
 | label files, report, manifest | `gen_synthetic.py`: `write_labels`, `stage_report`, `write_manifest` | the trainer's `check_data` reads the manifest |
 | format check, export | `check.py`, `export_to_trainer.py` | independent of the generator: they only read a finished run folder |
 
 After any change that alters output for the same config and seed, bump `GENERATOR_VERSION` in `source\constants\ocr_constants.py` and run `selftest_synth`.
+
+### 0.6 Augmentations: what they are, why we use them, and how to control them
+
+**What is an augmentation?** A clean synthetic image looks too perfect. Real photos and scans are blurry, noisy, tilted, badly lit and compressed. An
+*augmentation* is one small "damage" step applied to the finished image, so the model also practises on imperfect pictures. This project has **15** of them. Each one can be switched on or off and
+tuned in `source\config\cfg_synth.yml`. The code lives in `source\core\augmentations\`.
+
+**Two families, one important difference.**
+
+| | Photometric | Geometric |
+|---|---|---|
+| Changes | colours, sharpness, brightness (pixels stay where they are) | the *position* of pixels (rotate, stretch, warp, crop) |
+| Effect on labels | none: text and boxes are still exactly where they were | the text moves, so the labels must move with it |
+| How this project handles labels | nothing to do | every geometric step also moves a list of points (the text corners) and the generator rewrites the boxes from them |
+| Default | **on** (presets `mild` / `medium` / `heavy`) | **off** in every preset; you switch each one on yourself |
+| Count | 10 | 5 |
+
+**All 15, in the order they are applied** (geometric first, then photometric: the camera "sees" the tilted page, then adds its own noise).
+
+| # | Name | Family | What it imitates | Main settings (default) | Notes |
+|---|---|---|---|---|---|
+| 1 | `scaling` | geometric | zoom in/out, a stretched or squeezed print | `scale_x` [0.85, 1.15], `scale_y` [0.85, 1.15], `keep_aspect` false | different x/y factors change the shape of letters; use `keep_aspect: true` for a uniform zoom |
+| 2 | `rotation` | geometric | a slightly tilted page | `max_angle` 3.0 degrees | the canvas grows so nothing is cut; new corners are filled with the background's average colour |
+| 3 | `perspective` | geometric | a camera looking from the side | `strength` 0.04 (max 0.3) | each image corner moves by up to `strength` x the image size |
+| 4 | `random_crop` | geometric | loose framing, text near the edge | `max_fraction` 0.08 | trims margins only; it never cuts into text (it uses the text corners to stay clear) |
+| 5 | `elastic` | geometric | wavy paper, rubber-sheet distortion | `alpha` 4.0 px, `cell` 24 px | `alpha` = biggest push, `cell` = size of one wave; **not allowed for detection pages with boxes** |
+| 6 | `gaussian_blur` | photometric | out-of-focus camera | `sigma` [0.3, 1.2] | small crops cap the blur automatically |
+| 7 | `motion_blur` | photometric | a shaky hand | (probability only) | 5x5 line kernel, random direction |
+| 8 | `shadow` | photometric | uneven lighting | `strength` [0.15, 0.55] | a smooth dark ramp across the image |
+| 9 | `ink_bleed` | photometric | worn or bleeding print | (probability only) | thickens or thins strokes by 1 px; skipped on crops under 28 px high |
+| 10 | `gaussian_noise` | photometric | camera sensor grain | `sigma` [3, 12], `color_prob` 0.3 | `color_prob` = chance the noise differs per colour channel |
+| 11 | `speckle` | photometric | dust, scanner dirt | `fraction` [0.0005, 0.01] | share of pixels turned black or white |
+| 12 | `low_resolution` | photometric | a small image blown up | `scale` [0.55, 0.85] | shrinks to this share of the size, then enlarges |
+| 13 | `jpeg` | photometric | compression artefacts | `quality` [35, 90] | lower quality = stronger blocks |
+| 14 | `brightness_contrast` | photometric | too dark / too flat | `contrast` [0.75, 1.15], `brightness` [0.8, 1.18] | 1.0 = unchanged; `[1, 1]` leaves one of them alone |
+| 15 | `fade` | photometric | faded print | `amount` [0.2, 0.5] | pulls colours toward the image's average |
+
+Every augmentation also has `prob` (chance that it fires on an image that is augmented at all). Print the live list with defaults:
+`.\.venv\Scripts\python.exe -m source.core.gen_synthetic --list-augmentations`.
+
+**How an image goes through the pipeline** (this is `Pipeline.apply` in `source\core\augmentations\pipeline.py`).
+
+```text
+   finished image (text + background already drawn)
+        |
+   GATE      one coin flip with chance  <stage>.augment_prob   (default 0.7)
+        |        heads -> continue          tails -> the image stays perfectly clean
+        v
+   for each ENABLED geometric augmentation, in order:   one coin flip with ITS OWN prob, then apply it
+        scaling -> rotation -> perspective -> random_crop -> elastic
+        (the text corners are moved together with the pixels)
+        |
+   recognition only: is the result wider than the trainer's input allows (max_squeeze)?  yes -> throw the geometric part away
+        |
+   for each ENABLED photometric augmentation, in order:  one coin flip with ITS OWN prob, then apply it
+        gaussian_blur -> motion_blur -> shadow -> ink_bleed -> gaussian_noise -> speckle
+        -> low_resolution -> jpeg -> brightness_contrast -> fade
+        v
+   saved image
+```
+
+Think of `augment_prob` as "how often does an image get damaged at all", and each `prob` as "given that it is damaged, how likely is this particular damage".
+
+**Where the settings come from: `noise_level` chooses the source.** `rec:` and `det:` in `cfg_synth.yml` each have their own `noise_level` and their own `augmentations:` table.
+
+```text
+   <stage>.noise_level
+        |
+        +-- custom   (the default in cfg_synth.yml)  -->  the stage's own `augmentations:` table, exactly as written
+        |
+        +-- off | mild | medium | heavy  ----------->  a ready-made bundle from presets.py;  the table is IGNORED
+```
+
+The table lists **all 15 augmentations, one row each, with every setting written out**. As shipped, the 10 photometric rows hold the numbers of the `medium` preset and the 5 geometric rows are `enabled: false`:
+
+```yaml
+synth:
+  rec:
+    noise_level: custom
+    augmentations:
+      rotation:       {enabled: false, prob: 0.5, max_angle: 3.0}                    # geometric: off until enabled: true
+      gaussian_blur:  {enabled: true,  prob: 0.45, sigma: [0.3, 1.2]}                # photometric: on
+      jpeg:           {enabled: true,  prob: 0.45, quality: [35, 90]}
+      # ... 12 more rows, see source/config/cfg_synth.yml
+```
+
+To change something you edit the numbers in that row, for example:
+
+```yaml
+      rotation:       {enabled: true,  prob: 0.4, max_angle: 4.0}                    # switched ON, stronger tilt
+      jpeg:           {enabled: false, prob: 0.45, quality: [35, 90]}                # switched OFF
+      gaussian_blur:  {enabled: true,  prob: 0.45, sigma: [1.0, 2.0]}                # stronger blur
+```
+
+Rules that explain every surprise:
+
+- **Nothing happens unless `noise_level: custom`.** With `mild`, `medium`, `heavy` or `off` the table is ignored on purpose, so a preset name can never half-override your numbers. If you edit the table and see no change, check `noise_level`.
+- **`enabled` decides on or off.** A row without `enabled: true` is off, even if it has a `prob`. A row you delete is off. A setting you delete from a row falls back to the built-in default.
+- **`prob`** is the chance (0 to 1) that this augmentation fires on an image that is augmented at all. **`prob: 0`** keeps the row on but it never fires; **`enabled: false`** removes it. Both give clean images for that effect.
+- **`rec` and `det` are independent.** To use the same settings for both, copy the rows (the `det` table has the same 15 rows).
+- **The command line wins for one run:** `--noise-level mild|medium|heavy|off` uses that preset for both stages; `--noise-level custom` uses the tables.
+- **`synth.augmentations`** (one shared table) no longer exists; if it is non-empty the run stops and tells you where to put the table.
+- Mistakes are caught before any image is made: an unknown name, an unknown setting, a range written backwards (`[90, 40]`), a value outside its safe limits, or `prob` above 1 all stop the run with a clear message.
+
+**Why geometric augmentations are special for each model.**
+
+| Sample | Points that follow the picture | What is guaranteed |
+|---|---|---|
+| Recognition crop | the 4 corners of the ink box | `random_crop` never cuts into the text; rotation and perspective grow the canvas so no letter leaves the image; a result that becomes too wide is dropped |
+| Detection page, boxes on | every corner of every text box | boxes are rewritten from the moved corners and kept inside the page; a box that shrinks below 8 px becomes `###` (ignore) |
+| Detection page, boxes off | none | `random_crop` is refused (nothing protects the text); `elastic` is allowed |
+
+`elastic` is refused for detection pages with boxes because a wavy warp bends straight box edges: four corners can no longer describe the text exactly. The generator stops with a message instead of writing wrong boxes.
+
+**Should I switch geometric augmentations on at all?** Guidance, not a measurement:
+
+- The trainer (PaddleOCR) already applies its own geometric augmentation while training (`RecAug` and friends). Adding more here *stacks* on top of it. Start with them **off**, compare results on real data, then add a little.
+- They help most when your **real** images are tilted, photographed at an angle or loosely cropped. For clean scans keep them off.
+- For detection, a small `perspective` and `scaling` teach the detector to find text at different sizes and viewpoints. The block rotation (`det.max_rotation`) already tilts every text block.
+- Keep ranges modest. Large angles or strong `elastic` make Bengali conjuncts hard to read, and then the label says one thing while the image shows another.
+
+**How to choose values from your real data** (suggested starting points, not measured results).
+
+| Your real images are | Suggested start |
+|---|---|
+| clean scans | `noise_level: mild` (no geometric) |
+| phone photos of documents | `noise_level: custom`; in the table: `rotation` `enabled: true` (max_angle 3), `perspective` `enabled: true` (strength 0.05), higher `prob` for `gaussian_noise` and `jpeg` (a preset such as `heavy` ignores the table, so it cannot be combined with geometric rows) |
+| old or faded print | `noise_level: custom`; in the table: `fade` and `ink_bleed` with a higher `prob` (for example 0.4) |
+| screenshots | `noise_level: custom`; in the table: `shadow` and `motion_blur` `enabled: false` |
+
+**How to verify what you set.**
+
+1. `--list-augmentations` prints every name with its defaults.
+2. `--preview 12` (recognition) or `--stage det --preview 6` (detection) draws samples into `source\output\_preview\`. The detection preview draws the boxes in red, so you can check they still hug the text after geometric augmentation.
+3. `generation_report.txt` in every run lists where the settings came from (the table or a preset) and every augmentation that was on, with its numbers.
+4. `.\.venv\Scripts\python.exe -m source.core.selftest_augmentations` runs 37 checks: how the table and presets resolve, that the table shipped in `cfg_synth.yml` has all 15 rows in both stages and equals preset `medium`, validation, that moved corners still sit on the text, that `random_crop` never removes text, same seed = same pixels, and a real run with all geometric ones on.
+
+**Compatibility.** The table shipped in `cfg_synth.yml` has exactly the numbers of preset `medium`, so the default output is what it was before augmentations became configurable. This was checked by generating the same small dataset (150 + 10 crops and 12 + 3 pages) before the change and after it:
+the shipped config (`custom`), `--noise-level medium`, `--noise-level heavy` and `--noise-level mild` each gave 175 images and all label files byte-for-byte identical to the old output. So older runs stay reproducible, and `GENERATOR_VERSION` was not bumped.
 
 ## 1. Set up from an empty machine
 
@@ -539,8 +682,10 @@ two English-text warnings above. After exporting, the trainer runs its own check
 
 ```powershell
 # 5.1 selftests (stand-in fonts; --real-fonts also uses the fonts above; selftest_synth has 62 checks, 67 with --real-fonts)   verified: ran (both)
+# selftest_augmentations (37 checks): augmentation switches, validation, geometry that carries points, a real run   verified: ran
 .\.venv\Scripts\python.exe -m source.core.selftest_synth
 .\.venv\Scripts\python.exe -m source.core.selftest_synth --real-fonts
+.\.venv\Scripts\python.exe -m source.core.selftest_augmentations
 .\.venv\Scripts\python.exe -m source.utils.selftest.selftest_labels          # exact label rules, 59 checks
 .\.venv\Scripts\python.exe -m source.utils.selftest.selftest_shared          # needs the sibling Paddle_OCR folder
 
@@ -603,7 +748,8 @@ re-reads every file to compare checksums, writes `export_checksums.sha256`, and 
 | Folder | What lives there |
 |---|---|
 | `source\config\cfg_synth.yml` | **the one file you edit**: generator settings (`synth:`), a copy of the trainer's recognition geometry (`rec:`), `paths.data_dir` |
-| `source\core\` | `gen_synthetic.py`, `check.py`, `export_to_trainer.py`, `selftest_synth.py` |
+| `source\core\` | `gen_synthetic.py`, `check.py`, `export_to_trainer.py`, `selftest_synth.py`, `selftest_augmentations.py` |
+| `source\core\augmentations\` | the 15 image augmentations: `photometric.py`, `geometric.py`, `presets.py` (off / mild / medium / heavy), `pipeline.py` (settings, validation, applying) |
 | `source\constants\` | `ocr_constants.py`, `shared_constants.py` (shared copy) |
 | `source\utils\selftest\` | `selftest_labels.py`, `selftest_shared.py` (identical files in Paddle_OCR) |
 | `source\utils\`, `source\constants\` | generator logic, shared copies, `fake_fonts` (self-test fixtures only) |
@@ -625,8 +771,10 @@ Synthetic_data/
     check.py               read-only format check: `inputs` before generating, `run <name>` after (section 4)
     export_to_trainer.py   verified copy of a finished run into Paddle_OCR\source\data\synthetic\<run> (never overwrites)
     selftest_synth.py      generator self-test (62 checks, 67 with --real-fonts)
+    selftest_augmentations.py   augmentation self-test (37 checks)
+    augmentations/         photometric.py, geometric.py (move text corners too), presets.py (noise_level), pipeline.py (read settings, validate, apply)
   source/constants/        ocr_constants.py (generator limits, GENERATOR_VERSION), shared_constants.py (shared copy)
-  source/utils/            synth_text (corpus, text sampling), synth_render (drawing, noise, polygons), common (paths, config), fake_fonts (self-test stand-in fonts only)
+  source/utils/            synth_text (corpus, text sampling), synth_render (fonts, drawing, backgrounds, polygon maths), common (paths, config), fake_fonts (self-test stand-in fonts only)
     text/unicode_text.py   shared copy
     selftest/              selftest_labels.py (exact label rules) and selftest_shared.py (shared files identical, no cross-project import); identical files in Paddle_OCR
   source/data/             INPUTS: fonts/ (719 files), corpus/hf_train_lines.txt, corpus_preview_check/ (throw-away), backgrounds/ (optional)
@@ -663,7 +811,8 @@ Paths are relative to the project root. Precedence: command-line flag > this fil
 | `rec.chars_min`, `rec.chars_max` | label length in code points; keep `chars_max` at about 30 (CTC limit) |
 | `rec.font_size` | pixel range of the font size |
 | `rec.max_squeeze` | widest crop kept, as a multiple of the recognizer input aspect (320/48) |
-| `rec.augment_prob`, `rec.noise_level` | share of crops degraded at all; `off`, `mild`, `medium`, `heavy` |
+| `rec.augment_prob`, `rec.noise_level` | share of crops augmented at all; `custom` = use the `rec.augmentations` table (default), or a preset `off` / `mild` / `medium` / `heavy` (the table is then ignored) |
+| `rec.augmentations`, `det.augmentations` | the table of all 15 augmentations of that stage: one row each, `{enabled, prob, <settings>}`; only used when `noise_level: custom`; the old shared `synth.augmentations` is gone (part 0.6) |
 | `det.count`, `det.val_count` | training and validation pages |
 | `det.boxes` | compute and write box coordinates (true) or page transcripts only (false), section 3 |
 | `det.image_width`, `det.image_height` | page size ranges |
@@ -672,7 +821,7 @@ Paths are relative to the project root. Precedence: command-line flag > this fil
 | `det.chars_max` | longest text line on a page |
 | `det.max_rotation` | each block is rotated by a random angle within +-this many degrees (70% of blocks) |
 | `det.distractors` | non-text lines, rectangles and ellipses per page (not labeled) |
-| `det.augment_prob`, `det.noise_level` | as for recognition |
+| `det.augment_prob`, `det.noise_level` | as for recognition; `elastic` needs `det.boxes: false`, `random_crop` needs `det.boxes: true` |
 
 ## 9. Reference
 
@@ -706,12 +855,12 @@ so use a corpus close to your real documents.
   `det_layout.jsonl` (which boxes share a line) and `generation_report.txt` (counts, label lengths, crop aspect ratios, font usage,
   rare characters) and `manifest.json` in the run folder. Label files are in exactly the real-data format.
   **Nothing is overwritten**: an existing run folder stops the run before any file is written.
-- **Augmentation / noise.** `noise_level` per stage: `off`, `mild` (light blur, grain, JPEG), `medium` (adds uneven
-  lighting, dust, ink bleed, faded print), `heavy` (strong blur/grain/JPEG, motion blur, shadows, speckles);
-  `augment_prob` is the share of images touched at all. These are photometric only, never geometric (a rotation would
-  invalidate detection polygons); PaddleOCR's own `RecAug`/`RecConAug` add geometry and colour changes at training time
-  (each branch has probability 0.4 in v3.7.0). Choose the level from your real images: clean scans `mild`, phone photos
-  or old print `heavy`; look at `--preview` for each.
+- **Augmentation / noise.** Full explanation, all 15 augmentations and examples: part 0.6. In short: `noise_level` per stage picks a preset: `off`, `mild` (light blur, grain, JPEG),
+  `medium` (adds uneven lighting, dust, ink bleed, faded print), `heavy` (strong blur/grain/JPEG, motion blur, shadows, speckles);
+  `augment_prob` is the share of images touched at all. On top of the preset, `augmentations:` in `cfg_synth.yml` switches single augmentations on or off and sets their strength.
+  The five geometric ones (scaling, rotation, perspective, random_crop, elastic) are off in every preset; when on, they move the text corners with the picture.
+  PaddleOCR's own `RecAug`/`RecConAug` add geometry and colour changes at training time too (each branch has probability 0.4 in v3.7.0). Choose the level from your real
+  images: clean scans `mild`, phone photos or old print `heavy`; look at `--preview` for each.
 - **Reproducible.** Every sample derives from `(seed, stage, split, index)`; one worker or many gives byte-identical output.
 
 
@@ -743,6 +892,12 @@ real pages to decide. Punctuation split off from a word is only the leading and 
 
 ## 10. Things that bite you
 
+- **Augmentation surprises** (details in part 0.6).
+  If you edit the `augmentations:` table and nothing changes, check `noise_level`: only `custom` reads the table; `mild`, `medium`, `heavy` and `off` ignore it on purpose.
+  A row such as `rotation: {prob: 0.4, max_angle: 4}` without `enabled: true` stays off.
+  Geometric augmentations stack on top of the trainer's own `RecAug`; too much tilt or elastic makes Bengali conjuncts unreadable while the label stays the same.
+  `elastic` is refused for detection pages with boxes, `random_crop` for detection pages without boxes (the run stops with a message, nothing is written).
+  A recognition crop that becomes too wide after geometry loses the geometry (not the crop). If you set a very high `scale_x`, most crops silently stay unaugmented geometrically: look at the preview.
 - **Squeezed crops.** A crop wider than `image_width/image_height` is shrunk horizontally by the trainer, which hurts Bengali most.
   The generator never emits crops wider than `synth.rec.max_squeeze` times that aspect, computed from `rec:` in `cfg_synth.yml`
   (measured in the 10k run: 18% of crops are wider than the 320 px input at height 48). That `rec:` block is a hand-kept copy of the
