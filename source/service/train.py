@@ -2,8 +2,7 @@
 """Single CLI wrapper around PaddleOCR's tools/train.py for Bengali + English OCR.
 
 What it does
-  1. Reads source/config/cfg_train.yml (the master control file) and the structural template for the
-     stage (cfg_det.yml or cfg_rec.yml in the same folder).
+  1. Reads source/config/cfg_train.yml and the PaddleOCR stage template.
   2. Renders a complete PaddleOCR config into <output_root>/<run>/rendered_config.yml.
      Rendering happens in Python because `-o key=value` cannot edit items inside the
      `transforms` lists (image shapes, crop sizes, ...).
@@ -14,19 +13,20 @@ Run from the workspace root (the folder that contains `source/`):
   python -m source.service.train --stage rec --smoke     # tiny dry run on a subset of the real data
   python -m source.service.train --stage rec             # full run
   python -m source.service.train --stage rec --resume    # continue from <output_root>/rec/latest
-  python -m source.service.train --stage det --dry-run   # only render the config, run nothing
+  python -m source.service.train --stage rec --dry-run   # only render the config, run nothing
 """
 import argparse
 import os
 import subprocess
 import sys
 import time
+from importlib.util import find_spec
 from pathlib import Path
 
 import yaml
 
 from source.constants.ocr_constants import CKPT_SUFFIXES, RECOMMENDED_PADDLEOCR_TAG
-from source.utils.common import DEFAULT_MASTER, DEFAULT_PADDLEOCR_DIR, abs_path, gpu_snapshot, load_yaml, pretrained_dir
+from source.utils.common import DEFAULT_MASTER, DEFAULT_PADDLEOCR_DIR, ROOT, abs_path, gpu_snapshot, load_yaml, pretrained_dir
 from source.utils.config.render_config import ConfigError, render
 
 # --------------------------------------------------------------------------- environment / running
@@ -63,14 +63,31 @@ def check_no_overwrite(out_dir, args):
             "PaddleOCR would overwrite them. Use --resume to continue, or --run-name <new-name> for a fresh run.")
 
 
-def check_inputs(stage, info, master):
+def check_inputs(stage, config, master):
     problems = []
-    for f in info["train_files"]:
-        if not Path(f).exists():
-            problems.append(f"missing label file: {f}")
-    if stage == "rec" and not abs_path(master["rec"]["dict_path"]).exists():
+    for split in ("Train", "Eval"):
+        for f in config[split]["dataset"]["label_file_list"]:
+            if not Path(f).is_file():
+                problems.append(f"missing {split.lower()} label file: {f}")
+    if stage == "rec" and not abs_path(master["rec"]["dict_path"]).is_file():
         problems.append(f"missing dictionary: {abs_path(master['rec']['dict_path'])} (python -m source.service.check_data --build-dict)")
     return problems
+
+
+def configure_wandb(env, dotenv_path):
+    """Pass the API key only to the child process. With no key, write an offline run."""
+    if not env.get("WANDB_API_KEY") and dotenv_path.is_file():
+        for line in dotenv_path.read_text(encoding="utf-8-sig").splitlines():
+            name, separator, value = line.partition("=")
+            if separator and name.strip() == "WANDB_API_KEY":
+                key = value.strip()
+                if len(key) >= 2 and key[0] == key[-1] and key[0] in ("'", '"'):
+                    key = key[1:-1]
+                if key:
+                    env["WANDB_API_KEY"] = key
+                break
+    env["WANDB_MODE"] = env.get("WANDB_MODE") or ("online" if env.get("WANDB_API_KEY") else "offline")
+    env.update(WANDB_DISABLE_GIT="true", WANDB_DISABLE_CODE="true", WANDB_CONSOLE="off")
 
 
 def run(cmd, cwd, env, log_path):
@@ -97,12 +114,13 @@ def parse_args():
     p.add_argument("--stage", choices=["det", "rec"], required=True)
     p.add_argument("--config", default=str(DEFAULT_MASTER), help="master config (default: source/config/cfg_train.yml)")
     p.add_argument("--smoke", action="store_true", help="tiny subset, a few dozen iterations, separate output folder")
-    p.add_argument("--smoke-samples", type=int, default=None, help="override smoke train subset size (used by probe_batch_size.py)")
+    p.add_argument("--smoke-samples", type=int, default=None, help="override smoke train subset size")
     p.add_argument("--resume", action="store_true", help="continue from <output>/latest")
     p.add_argument("--pretrained", default=None, help="URL or local path to starting weights, or 'none'")
     p.add_argument("--batch-size", type=int, default=None)
     p.add_argument("--epochs", type=int, default=None)
     p.add_argument("--amp", action=argparse.BooleanOptionalAction, default=None, help="force AMP on/off")
+    p.add_argument("--wandb", action=argparse.BooleanOptionalAction, default=None, help="override W&B logging from the config")
     p.add_argument("--paddleocr-dir", default=None)
     p.add_argument("--run-name", default=None, help="output sub-folder name (default: the stage name)")
     p.add_argument("--opt", action="append", default=[], metavar="KEY=VALUE",
@@ -124,9 +142,20 @@ def main():
         check_no_overwrite(out_dir, args)
 
         config, info = render(stage, master, args, out_dir)
-        problems = check_inputs(stage, info, master)
+        problems = check_inputs(stage, config, master)
         if problems and not args.dry_run:
             raise ConfigError("cannot start:\n  " + "\n  ".join(problems))
+
+        env = os.environ.copy()
+        wandb_config = master.get("wandb", {})
+        wandb_enabled = (stage == "rec" and wandb_config.get("enabled", False)) if args.wandb is None else args.wandb
+        if wandb_enabled:
+            if not args.dry_run and find_spec("wandb") is None:
+                raise ConfigError("W&B is enabled but the SDK is missing. Install requirements.txt or use --no-wandb.")
+            configure_wandb(env, ROOT / ".env")
+            config["wandb"] = {"project": wandb_config.get("project", "paddle-ocr-rec"), "name": out_dir.name}
+            if args.resume and env.get("WANDB_RUN_ID"):
+                config["wandb"]["id"] = env["WANDB_RUN_ID"]
 
         out_dir.mkdir(parents=True, exist_ok=True)
         rendered = out_dir / "rendered_config.yml"
@@ -140,12 +169,12 @@ def main():
                 raise
             ocr_dir = None
             print(f"note (dry run): {e}")
-        cmd = [sys.executable, "tools/train.py", "-c", str(rendered)]
+        entrypoint = str(Path(__file__).with_name("wandb_train.py")) if wandb_enabled else "tools/train.py"
+        cmd = [sys.executable, entrypoint, "-c", str(rendered)]
         if args.opt:
             cmd += ["-o"] + args.opt
 
         gpu = master["runtime"]["gpu"]
-        env = os.environ.copy()
         env["CUDA_VISIBLE_DEVICES"] = str(gpu)
         # Keep downloaded pretrained weights inside <pretrained_dir> instead of ~/.paddleocr
         env["PADDLE_OCR_BASE_DIR"] = str(pretrained_dir(master))
@@ -153,6 +182,7 @@ def main():
         print(f"stage={stage} smoke={args.smoke} resume={args.resume} amp={info['amp']} epochs={info['epochs']} batch={info['batch']}")
         print(f"{info['detail']}")
         print(f"pretrained: {info['pretrained']}")
+        print(f"W&B: {env['WANDB_MODE']} ({config['wandb']['project']}/{out_dir.name})" if wandb_enabled else "W&B: off")
         print(f"rendered config: {rendered}")
         print(f"PaddleOCR: {ocr_dir} ({paddleocr_version(ocr_dir) if ocr_dir else 'n/a'})")
         for p in problems:

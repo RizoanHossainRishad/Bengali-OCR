@@ -10,6 +10,32 @@ PaddleOCR fine-tuning project.
 > **Last project status recorded:** 22 November 2026  
 > **Primary environment:** Windows, Python 3.12, NVIDIA GPU
 
+## Train recognition with Weights & Biases
+
+The current recognition config reads `rec_mixed_v1` through
+`source/data/synthetic/rec_mixed_v1`. That junction points at the generated
+dataset in `Synthetic_data`. Keep the generator output and `source/data/rec_dict.txt`
+available during training.
+
+Add your W&B key to the ignored `.env` in the project root as `WANDB_API_KEY=your_key`.
+Set the dashboard project under `wandb.project` in `source/config/cfg_train.yml`.
+W&B records per-step total, CTC, and NRTR losses, learning rate, recognition accuracy,
+normalized edit similarity, validation throughput, best accuracy, and the rendered
+settings. Checkpoints and the full console log stay in `source/models/<run>/`.
+
+```powershell
+$env:PYTHONUTF8 = '1'
+.\.venv\Scripts\python.exe -m source.service.train --stage rec --run-name rec_mixed_v1
+```
+
+An empty key defaults to offline logging under `source/models/<run>/wandb/`.
+Set `WANDB_MODE=offline` to select offline logging explicitly, or pass `--no-wandb`
+to train with the console and file logs only. The SDK is pinned in `requirements.txt`.
+
+The sections below document the wider OCR pipeline. Separate inference and evaluation tools,
+the old reports, and fixture-based tests were archived outside this training checkout.
+Examples that use those tools or files require restoring them from the archive.
+
 
 <details>
 <summary><strong>Table of contents</strong> — jump to any section</summary>

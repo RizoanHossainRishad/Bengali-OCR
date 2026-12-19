@@ -35,6 +35,10 @@ runtime:
   gpu: 0            # exported as CUDA_VISIBLE_DEVICES; training runs on exactly one GPU
   seed: 1024        # Global.seed (python, numpy and paddle RNGs)
 
+wandb:
+  enabled: true     # Recognition metrics. Defaults to offline if WANDB_API_KEY is empty.
+  project: paddle-ocr-rec
+
 # -----------------------------------------------------------------------------
 # Mixed precision. Applied per stage below.
 # -----------------------------------------------------------------------------
@@ -93,21 +97,17 @@ det:
 # =============================================================================
 rec:
   template: cfg_rec.yml
-  # Currently the synthetic run rec10k_v1 (exported from Synthetic_data). It has no real validation data yet: its val file is a
-  # debugging signal only, never use it to pick checkpoints. Replace with real labels when they exist.
-  train_labels: [source/data/synthetic/rec10k_v1/rec_train.txt]
-  val_labels: [source/data/synthetic/rec10k_v1/rec_val.txt]
+  # The rec_mixed_v1 export contains Bengali, English, mixed-script, numeric, and Bengali grapheme samples.
+  # Use the synthetic validation split for debugging. Use real validation labels to select a checkpoint.
+  train_labels: [source/data/synthetic/rec_mixed_v1/rec_train.txt]
+  val_labels: [source/data/synthetic/rec_mixed_v1/rec_val.txt]
   train_ratios: null           # same meaning as in det: list parallel to train_labels, each in (0, 1], or null
   dict_path: source/data/rec_dict.txt   # built by: python -m source.service.check_data --build-dict
   use_space_char: true         # appends " " to the dictionary
 
-  # Recommendation (NOT a verified best): the Devanagari PP-OCRv5 model. Bengali and Devanagari are
-  # both Indic abugidas that draw a connecting headline and use stacked vowel signs, so the backbone
-  # features should transfer better than from the Chinese/English model. No official Bengali model exists.
-  # The output layers (CTC + NRTR heads) will NOT load because the dictionary size differs.
-  # train.py/PaddleOCR logs "shape ... not matched" for them and trains them from random init.
-  # That is expected. Alternative: PP-OCRv5_mobile_rec_pretrained.pdparams (general model).
-  pretrained: https://paddle-model-ecology.bj.bcebos.com/paddlex/official_pretrained_model/devanagari_PP-OCRv5_mobile_rec_pretrained.pdparams
+  # Start fine-tuning on rec_mixed_v1 from the previous recognition run's best weights.
+  # Use source/models/rec/iter_epoch_30 to start from the last saved epoch instead.
+  pretrained: source/models/rec/best_accuracy
 
   epochs: 30
   batch_size: 32               # batch at the SMALLEST training scale (height 32); see note below
