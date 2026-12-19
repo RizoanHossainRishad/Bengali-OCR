@@ -35,7 +35,7 @@ synth:
   fonts_dir: source/data/fonts
   # Optional folder of plain Latin fonts (Arial-like). Fonts in fonts_dir are trusted for Latin ONLY if they also carry
   # real Unicode Bengali; legacy ANSI/Bijoy fonts (SutonnyMJ and friends) draw Bengali shapes on ASCII codes and are rejected.
-  latin_fonts_dir: null
+  latin_fonts_dir: source/data/fonts_latin
   # Name fragments (case-insensitive) of fonts to drop. This list comes from looking at every page of --font-sheet for the
   # fonts in bangla-fonts/: conjuncts visibly broken (Mitra, Upohar 56, Khooai, Mogrha, Niladri Russian, Rassel Monohar,
   # Kumarkhali, Buriganga with stray dots), no headline (Matrahin) or purely decorative (3D, BloodDrip, HardStroke,
@@ -48,7 +48,7 @@ synth:
   corpus_dir: source/data/corpus       # YOU provide *.txt, UTF-8, one sentence per line, any mix of languages
   # Optional folder of real background photos/scans (png/jpg/jpeg/bmp/webp, subfolders searched, no text in them, ideally >= 640x480).
   # Text is drawn on top of a random crop of one of them. Empty or missing folder = fully procedural backgrounds, no error.
-  backgrounds_dir: source/data/backgrounds
+  backgrounds_dir: source/data/backgrounds/ambientcg
   # Chance (0..1) that a rec crop / det page uses a crop of your photos instead of a procedural background (when the folder has images).
   # 0.3 = "sometimes" (default, same as before); 1.0 = always your photos; 0 = never.
   backgrounds_share: 0.3
@@ -57,7 +57,7 @@ synth:
   #   det: true  -> detection pages:   det_train.txt / det_val.txt, lines "<image>\t[{transcription, points}, ...]" (trains the detector;
   #                 each box carries its transcript and its 4 corner coordinates, the PaddleOCR detection format)
   # Both true = one run gives a complete data set for both models (images of the two kinds are separate files).
-  stages: {rec: true, det: true}
+  stages: {rec: true, det: false}
   seed: 2024                           # every sample is derived from (seed, stage, split, index): runs are reproducible
   workers: 4                           # parallel processes; each loads the font list, the corpus is shared
   nukta_form: nfc                      # nfc | precomposed. MUST match labels.nukta_form in Paddle_OCR cfg_train.yml (check_data.py enforces it through manifest.json)
@@ -87,27 +87,29 @@ synth:
   #   heavy   strong blur/grain/JPEG, motion blur, shadows, speckles | use for phone photos, old or damaged print
   # The command line `--noise-level mild|medium|heavy|off|custom` overrides both stages for one run.
   # (PaddleOCR's RecAug/RecConAug add their own geometry/colour augmentation at train time, on top of this.)
-  max_corpus_lines: 1000000            # cap on corpus lines read (memory)
+  max_corpus_lines: 100000000            # cap on corpus lines read (memory)
   # Drop corpus lines containing characters outside the Bengali block + printable ASCII + common punctuation. Foreign
   # names in Wikipedia-style text carry Arabic/Georgian/CJK letters that would become unlearnable dictionary classes.
   corpus_drop_foreign_chars: true
   val_percent: 2                       # % of corpus lines hashed into the synthetic val split (disjoint from train text)
   # Relative weights of text kinds. bengali/english/mixed need corpus lines; numeric and graphemes need nothing.
   # "graphemes" is random syllables, not real language: it only guarantees rare conjuncts appear. Keep it small.
-  text_mix: {bengali: 0.40, english: 0.15, mixed: 0.20, numeric: 0.20, graphemes: 0.05}
+  text_mix: {bengali: 0.40, english: 0.25, mixed: 0.15, numeric: 0.15, graphemes: 0.05}
 
   # IMAGE AUGMENTATIONS (damage applied to finished images): see the `augmentations:` table inside `rec:` and inside `det:` below.
   # Every augmentation is listed there with all its settings. Code: source/core/augmentations/.  List them: python -m source.core.gen_synthetic --list-augmentations
 
   rec:                                 # recognition line crops
-    count: 20000
+    count: 200000
+    # Optional whole percentages per crop, applied separately to train and val. Omit to use text_mix.
+    # language_percent: {bengali: 70, english: 30}
     val_count: 500                     # synthetic val: a debugging signal only, never pick checkpoints with it
     chars_min: 1                       # label length range in code points (target; a crop may end up shorter)
     chars_max: 30                      # keep <= rec.max_text_length - 5 (hard CTC limit is 40 time steps)
     font_size: [24, 64]                # px; crop height follows font size plus padding
     max_squeeze: 1.25                  # keep crops up to this factor wider than the rec input aspect (width/height)
-    augment_prob: 0.7                  # chance that an image is degraded at all (0 = every crop stays clean)
-    noise_level: custom                # custom = use the augmentations table below | off | mild | medium | heavy = ready-made bundle (table ignored)
+    augment_prob: 0.2                  # chance a crop is eligible for the effects below
+    noise_level: custom                # use the recognition settings below
     # One row per augmentation. enabled: true/false switches it. prob = chance it fires on an image that is augmented at all
     # (0 = never, 1 = always). Ranges are [low, high]. A row you delete is off; a setting you delete uses the built-in default.
     augmentations:
@@ -117,20 +119,22 @@ synth:
       perspective:         {enabled: false, prob: 0.5, strength: 0.04}                                                    # camera from the side; each corner moves up to strength x image size (max 0.3)
       random_crop:         {enabled: false, prob: 0.5, max_fraction: 0.08}                                                # trim margins up to max_fraction per side; never cuts into text
       elastic:             {enabled: false, prob: 0.3, alpha: 4.0, cell: 24}                                              # wavy distortion, alpha = biggest push in px, cell = wave size in px; NOT allowed for det with boxes
-      # PHOTOMETRIC (colours / sharpness; applied after the geometric ones). Values below = the 'medium' preset
-      gaussian_blur:       {enabled: true, prob: 0.45, sigma: [0.3, 1.2]}                                                 # out-of-focus camera
-      motion_blur:         {enabled: true, prob: 0.08}                                                                    # shaky hand (5x5 line kernel)
-      shadow:              {enabled: true, prob: 0.2, strength: [0.15, 0.55]}                                             # uneven lighting, a dark ramp across the image
-      ink_bleed:           {enabled: true, prob: 0.15}                                                                    # worn print, strokes 1 px thicker or thinner (skipped on crops under 28 px high)
-      gaussian_noise:      {enabled: true, prob: 0.45, sigma: [3, 12], color_prob: 0.3}                                   # sensor grain; color_prob = chance the noise differs per colour channel
-      speckle:             {enabled: true, prob: 0.1, fraction: [0.0005, 0.01]}                                           # black / white dust; fraction = share of pixels
-      low_resolution:      {enabled: true, prob: 0.315, scale: [0.55, 0.85]}                                              # shrink to this share of the size, then enlarge
-      jpeg:                {enabled: true, prob: 0.45, quality: [35, 90]}                                                 # compression artefacts (lower quality = stronger)
-      brightness_contrast: {enabled: true, prob: 0.45, contrast: [0.75, 1.15], brightness: [0.8, 1.18]}                   # 1.0 = unchanged; [1, 1] leaves one of the two alone
-      fade:                {enabled: true, prob: 0.1, amount: [0.2, 0.5]}                                                 # faded print, pull colours toward the mean
+      # PHOTOMETRIC (colours / sharpness; applied after geometric effects). Keep thin strokes readable.
+      gaussian_blur:       {enabled: false, prob: 0.45, sigma: [0.3, 1.2]}                                                # out-of-focus camera
+      motion_blur:         {enabled: false, prob: 0.08}                                                                   # shaky hand (5x5 line kernel)
+      shadow:              {enabled: false, prob: 0.2, strength: [0.15, 0.55]}                                            # uneven lighting, a dark ramp across the image
+      ink_bleed:           {enabled: false, prob: 0.15}                                                                   # worn print, strokes 1 px thicker or thinner (skipped on crops under 28 px high)
+      gaussian_noise:      {enabled: true, prob: 0.1, sigma: [1, 2], color_prob: 0.0}                                      # very light grey grain on about 2% of crops
+      speckle:             {enabled: false, prob: 0.1, fraction: [0.0005, 0.01]}                                          # black / white dust; fraction = share of pixels
+      low_resolution:      {enabled: false, prob: 0.315, scale: [0.55, 0.85]}                                             # shrink to this share of the size, then enlarge
+      jpeg:                {enabled: false, prob: 0.45, quality: [35, 90]}                                                # compression artefacts (lower quality = stronger)
+      brightness_contrast: {enabled: true, prob: 0.5, contrast: [0.98, 1.02], brightness: [0.98, 1.02]}                   # up to 2% variation in each factor on about 10% of crops
+      fade:                {enabled: false, prob: 0.1, amount: [0.2, 0.5]}                                                # faded print, pull colours toward the mean
 
   det:                                 # detection pages (several text blocks + clutter, polygons as labels)
     count: 1000
+    # Optional whole percentages per page, applied separately to train and val. Omit to use text_mix.
+    # language_percent: {bengali: 60, english: 40}
     val_count: 50
     # true  (default): compute every box (4 corner points) and its transcript, write det_*.txt in the PaddleOCR detection format
     #                  and det_layout.jsonl. This is what detector training needs.

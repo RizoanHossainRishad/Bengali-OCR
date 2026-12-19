@@ -395,6 +395,21 @@ def test_stages_boxes_and_check(chk, work, master):
     chk.check(code == 0, "check.py accepts a boxes-off run")
 
 
+def test_language_percent(chk, work, master):
+    settings = {"rec": {"count": 10, "val_count": 0, "language_percent": {"bengali": 70, "english": 30}},
+                "det": {"count": 5, "val_count": 0, "language_percent": {"bengali": 40, "english": 60}}}
+    _, run = _generate(master, settings, ["rec", "det"], "language_percent", 1)
+    crops = [line.split("\t", 1)[1] for line in (run / "rec_train.txt").read_text(encoding="utf-8").splitlines()]
+    pages = [json.loads(line)["lines"] for line in (run / "det_layout.jsonl").read_text(encoding="utf-8").splitlines()]
+    chk.check(collections.Counter(map(gs.line_kind, crops)) == {"bengali": 7, "english": 3},
+              "recognition labels meet the 70/30 training quota")
+    languages = [frozenset(gs.line_kind(line["text"]) for line in lines) for lines in pages]
+    chk.check(languages.count({"bengali"}) == 2 and languages.count({"english"}) == 3 and len(pages) == 5,
+              "detection quota counts entire monolingual pages")
+    cfg = dict(master["synth"], rec=dict(master["synth"]["rec"], language_percent={"english": 80, "bengali": 30}))
+    chk.check(any("language_percent" in e for e in gs.validate_cfg(cfg)), "invalid percentage total is rejected")
+
+
 def test_real_fonts(chk, work):
     print("real fonts (from cfg_synth.yml; numeric + graphemes text only)")
     m = load_master()
@@ -429,6 +444,7 @@ def main():
         manifest_run = test_manifest_and_prefix(chk, work, master)
         test_export(chk, work, manifest_run)
         test_stages_boxes_and_check(chk, work, master)
+        test_language_percent(chk, work, master)
         if args.real_fonts:
             test_real_fonts(chk, work)
     except Exception:  # noqa: BLE001 - report any crash as a failure with its traceback

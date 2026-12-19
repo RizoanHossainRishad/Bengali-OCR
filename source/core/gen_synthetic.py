@@ -64,6 +64,19 @@ _STATE = {}         # per-process state, filled by init_state()
 
 
 # ------------------------------------------------------------------------------------------------ worker state
+def bengali_target(count, percent):
+    """Round the cumulative target to the nearest sample, with ties going to Bengali."""
+    return (count * percent["bengali"] + 50) // 100
+
+
+def assigned_language(settings, idx):
+    percent = settings.get("language_percent")
+    if percent is None:
+        return None
+    # Spread both languages throughout the split. Adjacent differences sum to the exact rounded target.
+    return "bengali" if bengali_target(idx + 1, percent) > bengali_target(idx, percent) else "english"
+
+
 def build_samplers(cfg, corpus, stages):
     """One TextSampler per (stage, split) that will be used. Raises ValueError with a clear message if the corpus
     cannot satisfy text_mix. Built in the MAIN process: an exception inside a Pool initializer makes the pool
@@ -75,7 +88,7 @@ def build_samplers(cfg, corpus, stages):
             continue
         for split, n in (("train", 1), ("val", cfg[stage]["val_count"])):
             if n > 0:
-                out[(stage, split)] = TextSampler(corpus, split, cfg["text_mix"], lo, hi)
+                out[(stage, split)] = TextSampler(corpus, split, cfg[stage].get("language_percent", cfg["text_mix"]), lo, hi)
     return out
 
 
@@ -117,11 +130,12 @@ def make_rec(job, keep_image=False):
     rejects = collections.Counter()
     # The text kind is fixed once per sample; retries redraw text WITHIN that kind. Redrawing the kind on every
     # attempt would drift the mix toward kinds that fail less often (e.g. away from 'mixed').
-    kind = sampler.choose_kind(random.Random(f"{cfg['seed']}:rec:{split}:{idx}:kind"))
+    language = assigned_language(rc, idx)
+    kind = language or sampler.choose_kind(random.Random(f"{cfg['seed']}:rec:{split}:{idx}:kind"))
     for attempt in range(REC_ATTEMPTS):
         rng, np_rng = _rng("rec", split, idx, attempt)
         if unit == "word":
-            text, kind_used = sampler.sample_word(rng, kind, policy, punct_only_share)
+            text, kind_used = sampler.sample_word(rng, kind, policy, 0 if language else punct_only_share)
             if not text:
                 rejects["no_word_of_this_kind"] += 1
                 continue
@@ -132,6 +146,9 @@ def make_rec(job, keep_image=False):
         size = rng.randint(*rc["font_size"])
         pad_f = (rng.uniform(0.05, 0.9), rng.uniform(0.05, 0.35))
         while text:
+            if language and line_kind(text) != language:
+                rejects["language_mismatch"] += 1
+                break
             if len(text) > rc["chars_max"]:
                 rejects["too_long"] += 1
                 break
@@ -181,17 +198,19 @@ def make_rec(job, keep_image=False):
 
 
 # ------------------------------------------------------------------------------------------------ detection
-def _fit_line(sampler, bank, rng, size, prefer, max_w, nukta, unit="line", policy=DEFAULT_PUNCT):
+def _fit_line(sampler, bank, rng, size, prefer, max_w, nukta, unit="line", policy=DEFAULT_PUNCT, language=None):
     """A rendered text line no wider than max_w: (mask, baseline_offset, text, kind, units) or None.
 
     units is [(text, (x0, y0, x1, y1))] in mask coordinates: one entry for the whole line (unit "line") or one per token
     (unit "word"). In word mode `text` is the canonical line text, i.e. the tokens re-joined.
     """
-    text, kind = sampler.sample(rng)
+    text, kind = sampler.sample(rng, language)
     text = normalize_label(text, nukta)
     if unit == "word":
         tokens = tokenize(text, policy)
         while tokens:
+            if language and line_kind(join_tokens(tokens)) != language:
+                return None
             drawn = draw_word_line([(t, gap) for t, gap, _ in tokens], bank, size, rng, prefer)
             if drawn is not None and drawn[0].width <= max_w:
                 m, off, boxes = drawn
@@ -202,6 +221,8 @@ def _fit_line(sampler, bank, rng, size, prefer, max_w, nukta, unit="line", polic
             tokens = tokens[:-1]  # too wide (or not drawable): drop the last token and try again
         return None
     while text:
+        if language and line_kind(text) != language:
+            return None
         plan = bank.plan(text, rng, prefer)
         drawn = draw_mask(plan, bank, size) if plan else None
         if drawn is not None and drawn[0].width <= max_w:
@@ -238,6 +259,7 @@ def make_det(job, keep_image=False):
     unit, policy = cfg.get("unit", "line"), cfg.get("punct", DEFAULT_PUNCT)
     sampler, bank = st["samplers"][("det", split)], st["bank"]
     rejects = collections.Counter()
+    language = assigned_language(dc, idx)
     for attempt in range(DET_ATTEMPTS):
         rng, np_rng = _rng("det", split, idx, attempt)
         W, H = rng.randint(*dc["image_width"]), rng.randint(*dc["image_height"])
@@ -262,7 +284,7 @@ def make_det(job, keep_image=False):
         for block_no in range(rng.randint(*dc["blocks"])):
             size = rng.randint(*dc["font_size"])
             prefer = bank.pick_any(rng)
-            lines = [ln for ln in (_fit_line(sampler, bank, rng, size, prefer, W - 2 * margin - 4, nukta, unit, policy)
+            lines = [ln for ln in (_fit_line(sampler, bank, rng, size, prefer, W - 2 * margin - 4, nukta, unit, policy, language)
                                    for _ in range(rng.randint(*dc["lines_per_block"]))) if ln]
             if not lines:
                 rejects["block_without_lines"] += 1
@@ -369,6 +391,12 @@ def validate_cfg(cfg):
     if dc["font_size"][0] < 14:
         problems.append("synth.det.font_size minimum below 14 px produces boxes under the 8 px detection limit")
     for sec, c in (("rec", rc), ("det", dc)):
+        if "language_percent" in c:
+            pct = c["language_percent"]
+            if (not isinstance(pct, dict) or set(pct) != {"bengali", "english"}
+                    or any(type(v) is not int or not 0 <= v <= 100 for v in pct.values())
+                    or sum(pct.values()) != 100):
+                problems.append(f"synth.{sec}.language_percent requires bengali and english whole percentages totaling 100")
         if not 0 <= c["augment_prob"] <= 1:
             problems.append(f"synth.{sec}.augment_prob must be within [0, 1]")
         if c["noise_level"] not in LEVELS:
@@ -558,6 +586,16 @@ def stage_report(stage, results, counts_req, master, cfg, rep):
     rep.append(f"\n=== {stage.upper()} ===")
     rep.append(f"requested: train {counts_req[0]} + val {counts_req[1]}; produced: {len(ok)}; "
                f"samples that failed all attempts: {len(results) - len(ok)}")
+    if "language_percent" in cfg[stage]:
+        percent = cfg[stage]["language_percent"]
+        for split, count in zip(("train", "val"), counts_req):
+            bn = bengali_target(count, percent)
+            actual = collections.Counter(line_kind(r["text"] if stage == "rec" else r["page_text"])
+                                         for (sp, _), r in results if sp == split and r["ok"])
+            for lang, target in (("bengali", bn), ("english", count - bn)):
+                missing = target - actual[lang]
+                rep.append(f"{split} {lang}: target {target}, actual {actual[lang]}"
+                           + (f" (WARNING: shortfall {missing})" if missing else ""))
     if rej:
         rep.append("internal rejections (a retry followed each, not a defect): " +
                    ", ".join(f"{k}={v}" for k, v in rej.most_common()))

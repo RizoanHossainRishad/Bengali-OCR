@@ -128,7 +128,16 @@ def check_corpus(rep, cfg, target):
         return
     if foreign / max(1, total) > FOREIGN_SHARE_WARN:
         rep.warn(f"{foreign / total:.0%} of the lines contain characters outside the dictionary set (Arabic, CJK, ...) and are dropped")
-    mix = cfg["text_mix"]
+    # Weight each active stage by its requested training count for the corpus reuse estimate.
+    from source.core.gen_synthetic import resolve_stages
+    mix = collections.Counter()
+    for stage in resolve_stages(cfg):
+        settings = cfg[stage]
+        weights = settings.get("language_percent", cfg["text_mix"])
+        total_weight = sum(weights.values())
+        if total_weight > 0:
+            for kind, weight in weights.items():
+                mix[kind] += settings["count"] * weight / total_weight
     for kind in ("bengali", "english"):
         if mix.get(kind, 0) > 0 and kinds[kind] == 0:
             rep.error(f"text_mix.{kind} > 0 but the corpus has no {kind} line: add some, or set that weight to 0")
@@ -136,7 +145,7 @@ def check_corpus(rep, cfg, target):
         rep.error("text_mix.mixed > 0 but the corpus has neither mixed lines nor both Bengali and English lines")
     for kind in ("english", "mixed"):
         if mix.get(kind, 0) > 0 and kinds[kind] < 1000:
-            rep.warn(f"only {kinds[kind]} {kind} line(s) for text_mix.{kind}={mix[kind]}: English text will repeat a lot "
+            rep.warn(f"only {kinds[kind]} {kind} line(s) for the requested language mix: English text will repeat a lot "
                      "(add English or mixed Bengali-English lines)")
     corpus_share = sum(mix.get(k, 0) for k in ("bengali", "english", "mixed")) / max(1e-9, sum(mix.values()))
     train_lines = usable * (1 - cfg["val_percent"] / 100)
@@ -235,6 +244,8 @@ def run_inputs(args):
     problems = validate_cfg(cfg)
     for p in problems:
         rep.error("config: " + p)
+    if problems:
+        return rep.finish()
     rc, dc = cfg["rec"], cfg["det"]
     target = args.target or sum(cfg[s]["count"] for s in stages)
     check_corpus(rep, cfg, target)
