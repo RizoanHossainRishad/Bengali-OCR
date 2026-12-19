@@ -1,24 +1,34 @@
-# Python
+# Python environments, bytecode, and tool caches
 __pycache__/
 *.py[codz]
 .venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 
-# Inputs you collect yourself (fonts, corpus, backgrounds): licences are yours to check, see README section 2.1
-source/data/
+# Local input assets (fonts, corpus, and backgrounds)
+/source/data/
 
-# Everything generated (datasets, previews) and self-test work folders
-source/output/
+# Generated datasets, notebook output, and self-test work folders
+/source/output/
+/Synthetic_data_output/
 reports/
 
-# Secrets, logs, editor and OS files
+# Local environment files and logs
 .env
+.env.*
 *.log
+*.log.*
+
+# Editor, notebook, and OS files
 .vscode/
 .idea/
 .ipynb_checkpoints/
 .DS_Store
 Thumbs.db
+Desktop.ini
 
-# Assistant rules, kept out of the repo like in the sibling project
+# Local assistant instructions
 CLAUDE.md
 AGENTS.md
