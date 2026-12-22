@@ -30,14 +30,22 @@ Training labels contain 176 distinct characters, compared with 137 in validation
 ## Prepare and validate a line
 
 ```mermaid
-flowchart LR
-    export["Generator output"] --> labels["UTF-8 train and val labels"]
+---
+config:
+  htmlLabels: false
+---
+flowchart TB
+    export["Generator output"] --> labels["UTF-8 split labels"]
     export --> images["Line crops"]
     export --> manifest["Run manifest"]
-    labels --> checks["Check normalization, dictionary coverage and sequence lengths"]
-    manifest --> identity["Check split hashes and normalization setting"]
-    images --> paths["Resolve image paths under data_dir"]
-    checks --> usable["Usable lines and validation report"]
+    labels --> checks["`Check normalization,
+    dictionary and length`"]
+    manifest --> identity["`Check split hashes
+    and normalization`"]
+    images --> paths["`Resolve crop paths
+    under data_dir`"]
+    checks --> usable["`Usable lines and
+    validation report`"]
     identity --> usable
     paths --> usable
 ```
@@ -49,16 +57,25 @@ The label `book` has four code points but requires at least five CTC positions: 
 ## Model architecture
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TB
     crop["BGR line crop batch"] --> backbone["PPLCNetV3, scale 0.95"]
-    backbone --> features["Feature map along the text line"]
-    features --> neck["Two SVTR blocks and width-to-sequence reshape"]
-    neck --> ctc["CTC character scores per position"]
-    features --> proj["Flatten and project features to 384 dimensions"]
-    proj --> nrtr["NRTR decoder with target tokens during training"]
+    backbone --> features["Text-line feature map"]
+    features --> neck["`Two SVTR blocks
+    and sequence reshape`"]
+    neck --> ctc["`CTC character scores
+    per position`"]
+    features --> proj["`Flatten and project
+    to 384 dimensions`"]
+    proj --> nrtr["`NRTR decoder
+    with target tokens`"]
     ctc --> loss["CTC loss + NRTR loss"]
     nrtr --> loss
-    ctc --> decode["CTC decoding during evaluation and inference"]
+    ctc --> decode["`CTC decoding for
+    evaluation and inference`"]
 ```
 
 | Component | Behavior in this configuration |
@@ -94,12 +111,18 @@ This illustration passes the original BGR image through the bundled `RecAug()` w
 ## Inference on a line crop
 
 ```mermaid
-flowchart LR
-    img["One line crop"] --> norm["BGR decode, resize, normalize and pad"]
-    norm --> rec["PP-OCRv5 recognition features"]
+---
+config:
+  htmlLabels: false
+---
+flowchart TB
+    img["One line crop"] --> norm["`Decode BGR, resize,
+    normalize and pad`"]
+    norm --> rec["PP-OCRv5 features"]
     rec --> head["CTC scores along the line"]
-    head --> ids["Highest scoring class at each position"]
-    ids --> text["Collapse consecutive repeats, remove blanks, map IDs to text"]
+    head --> ids["Top class per position"]
+    ids --> text["`Collapse repeats, drop blanks,
+    and map IDs to text`"]
 ```
 
 For example, the sequence `b o blank o k` decodes to `book`. The blank preserves the repeated letter. The CTC decoder also returns a confidence score. A page image first needs an external crop or layout stage. The training repo's exporter accepts a saved recognition checkpoint; no end-to-end page service is included. [CTC decoder](../source/service/PaddleOCR/ppocr/postprocess/rec_postprocess.py) · [Export instructions](../README.md#evaluate-and-export)

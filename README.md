@@ -44,12 +44,20 @@ This project takes an already cropped line as input and produces a transcript. T
 ## Project ecosystem
 
 ```mermaid
-flowchart LR
-    gen["Synthetic_data • sibling project"] --> ds["Line crops, transcripts and manifest"]
-    ds --> trainer["Paddle_OCR • validate and fine-tune"]
-    prior["Previous recognizer + ordered dictionary"] --> trainer
-    trainer --> results["Validation history and checkpoints"]
-    results --> exportModel["Exported line recognizer"]
+---
+config:
+  htmlLabels: false
+---
+flowchart TB
+    gen["Synthetic_data"] --> ds["`Line crops, labels
+    and manifest`"]
+    ds --> trainer["`Paddle_OCR
+    Validate and fine-tune`"]
+    prior["`Previous recognizer
+    and ordered dictionary`"] --> trainer
+    trainer --> results["`Validation history
+    and checkpoints`"]
+    results --> exportModel["Exported recognizer"]
     trainer -.-> tracking["Optional W&B metrics"]
     classDef active fill:#165C63,color:#FFF,stroke:#10444A
     class trainer active
@@ -130,17 +138,27 @@ Use `--deep` with the data checker to decode every image when investigating dama
 ## Recognition pipeline
 
 ```mermaid
-flowchart LR
-    data["Crops + UTF-8 labels"] --> check["Validate labels and manifest"]
+---
+config:
+  htmlLabels: false
+---
+flowchart TB
+    data["Crops and labels"] --> check["`Validate labels
+    and manifest`"]
     dict["Character dictionary"] --> check
     check --> train["Train on line crops"]
-    config["Master config + REC template"] --> render["Render run config"]
+    config["`Master config
+    and REC template`"] --> render["Render run config"]
     render --> train
     weights["Previous best weights"] --> train
-    train --> evalset["Validate every 500 steps"]
-    evalset --> best["Best accuracy checkpoint"]
-    train --> epoch["Latest + numbered epoch checkpoints"]
-    evalset --> logs["Local logs and optional W&B"]
+    train --> evalset["`Validate every
+    500 steps`"]
+    evalset --> best["`Best accuracy
+    checkpoint`"]
+    train --> epoch["`Latest and numbered
+    epoch checkpoints`"]
+    evalset --> logs["`Local logs and
+    optional W&B`"]
     classDef saved fill:#165C63,color:#FFF,stroke:#10444A
     class best,epoch saved
 ```
