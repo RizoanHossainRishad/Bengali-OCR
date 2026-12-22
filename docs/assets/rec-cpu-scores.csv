@@ -1,0 +1,9 @@
+group,lines,correct_ignoring_spaces,character_edits,reference_code_points,word_edits,reference_words
+All crops,500,453,92,5782,68,1019
+Bengali,204,183,32,2212,25,401
+English,143,138,6,1540,7,278
+Mixed script,60,56,8,1053,8,173
+Numeric,65,64,2,592,3,104
+Graphemes,28,12,44,385,25,63
+First 448,448,408,78,5130,60,911
+Final 52,52,45,14,652,8,108

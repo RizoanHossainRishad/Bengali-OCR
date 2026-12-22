@@ -99,8 +99,9 @@ rec:
   template: cfg_rec.yml
   # The rec_mixed_v1 export contains Bengali, English, mixed-script, numeric, and Bengali grapheme samples.
   # Use the synthetic validation split for debugging. Use real validation labels to select a checkpoint.
-  train_labels: [source/data/synthetic/rec_mixed_v1/rec_train.txt]
-  val_labels: [source/data/synthetic/rec_mixed_v1/rec_val.txt]
+  # Read labels directly from the generator. Image paths inside them use the junction under paths.data_dir.
+  train_labels: [../Synthetic_data/source/output/rec_mixed_v1/rec_train.txt]
+  val_labels: [../Synthetic_data/source/output/rec_mixed_v1/rec_val.txt]
   train_ratios: null           # same meaning as in det: list parallel to train_labels, each in (0, 1], or null
   dict_path: source/data/rec_dict.txt   # built by: python -m source.service.check_data --build-dict
   use_space_char: true         # appends " " to the dictionary
@@ -109,24 +110,22 @@ rec:
   # Use source/models/rec/iter_epoch_30 to start from the last saved epoch instead.
   pretrained: source/models/rec/best_accuracy
 
-  epochs: 30
-  batch_size: 32               # batch at the SMALLEST training scale (height 32); see note below
+  epochs: 50
+  batch_size: 48               # base batch at the smallest training height (32 px)
   eval_batch_size: 64
   num_workers: 2               # low on purpose: this machine has about 16 GB RAM and little free commit charge
   eval_num_workers: 2
-  lr: 0.0001                  # official value is 0.0005 with first_bs 128 per card; lowered for batch 32 fine-tuning
+  lr: 0.0001                   # fine-tuning rate for the previous recognition weights
   warmup_epochs: 2
   use_amp: true                # official v4 ampO2 rec config uses O2; unverified for v5 -> check the smoke run
-  # NOTE on memory: the sampler keeps (batch x width x height) constant across scales, i.e. batch_size
-  # is divided by the height ratio: heights 32/48/64 give batches of 64/42/32. Widening the image
-  # (image_width) increases pixels per batch, so lower batch_size when you widen.
+  # The sampler keeps pixels per batch constant. At heights 32/48/64, it uses 48/32/24 images per step.
 
   # --- evaluation / checkpointing ---------------------------------------------------
   eval_every_steps: 500
   eval_start_step: 0
   eval_every_epochs: null
   print_every_steps: 10
-  save_epoch_step: 10
+  save_epoch_step: 1           # keep a numbered checkpoint after every recognition epoch
 
   # --- text / image geometry --------------------------------------------------------
   # max_text_length counts Unicode CODE POINTS (a Bengali conjunct is several). PaddleOCR silently DROPS
