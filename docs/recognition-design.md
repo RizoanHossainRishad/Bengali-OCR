@@ -33,6 +33,10 @@ Training labels contain 176 distinct characters, compared with 137 in validation
 ---
 config:
   htmlLabels: false
+  flowchart:
+    diagramPadding: 16
+    nodeSpacing: 24
+    rankSpacing: 32
 ---
 flowchart TB
     export["Generator output"] --> labels["UTF-8 split labels"]
@@ -60,6 +64,8 @@ The label `book` has four code points but requires at least five CTC positions: 
 ---
 config:
   htmlLabels: false
+  flowchart:
+    diagramPadding: 16
 ---
 flowchart TB
     crop["BGR line crop batch"] --> backbone["PPLCNetV3, scale 0.95"]
@@ -114,6 +120,8 @@ This illustration passes the original BGR image through the bundled `RecAug()` w
 ---
 config:
   htmlLabels: false
+  flowchart:
+    diagramPadding: 16
 ---
 flowchart TB
     img["One line crop"] --> norm["`Decode BGR, resize,

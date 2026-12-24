@@ -2,7 +2,7 @@
 
 Fine-tune a PP-OCRv5 mobile recognizer on cropped Bengali, English, and mixed-script text lines. This repository contains the Windows training launcher, dataset checks, configuration, and checkpoint tooling. The current run starts from a previously trained Bengali–English recognizer on a single RTX 3060 Ti (8 GB).
 
-**Best recorded synthetic validation accuracy: 91.07%** (408 of 448 scored lines, ordinary spaces ignored). The run reached this result in epoch 2 at step 9,500 on December 23, 2026. Real-document accuracy has not been measured for this checkpoint. [Validation curve, examples, and run evidence](docs/recognition-results.md)
+**Best recorded synthetic validation accuracy is 97.54%** (437 of 448 scored lines, ordinary spaces ignored), reached at step 70,500 in epoch 13. At the December 24, 2026 snapshot, training had completed 13 of 50 epochs and reached step 78,790 in epoch 14. Real-document accuracy has not been measured for this checkpoint. [Validation curve, examples, and run evidence](docs/recognition-results.md)
 
 ## Results at a glance
 
@@ -10,12 +10,12 @@ Fine-tune a PP-OCRv5 mobile recognizer on cropped Bengali, English, and mixed-sc
 |---|---|---|
 | ![Printed Latin digits](docs/assets/val_0000011.png) | `48085` | `48085` |
 | ![Printed Bengali decimal](docs/assets/val_0000012.png) | `৩২.১০৫` | `৩২.১০৫` |
-| ![Printed Bengali conjunct](docs/assets/val_0000032.png) | `র্হ` | `ই` |
+| ![Printed Bengali conjunct](docs/assets/val_0000032.png) | `র্হ` | `র্হ` |
 
-The recognizer reads both number systems in these examples and misses the short conjunct. The predictions come from the saved step-9,500 checkpoint. In the training log, line accuracy rose from **86.61% at step 500** to **91.07% at step 9,500**. Paddle compares decoded lines after removing ordinary spaces. Its Windows loop skipped the final 52 validation crops, giving 89.6% coverage. [Validation history and scoring method](docs/recognition-results.md)
+The step-70,500 checkpoint reads all three crops shown here. The earlier step-9,500 checkpoint read the conjunct `র্হ` as `ই`. The trainer scored **86.61% at step 500** and **95.31% at step 78,500**, the latest evaluation in this snapshot. Its Windows loop scored 448 of 500 crops per evaluation. [Validation history and scoring method](docs/recognition-results.md)
 
 <details>
-<summary>Training loss and synthetic validation accuracy through step 9,500</summary>
+<summary>Training loss and synthetic validation accuracy through step 78,500</summary>
 
 ![Training loss averaged in 500-step windows](docs/assets/rec-training.png)
 
@@ -23,7 +23,7 @@ The recognizer reads both number systems in these examples and misses the short 
 
 </details>
 
-A separate CPU evaluation of the same checkpoint read **453 of all 500 synthetic crops correctly (90.60%)**, with **1.59% character error rate** and **6.67% word error rate**. The grapheme category accounted for 16 of the 47 line mismatches. That gives a concrete target for the next error review. [Full-split results by category](docs/recognition-results.md#full-split-cpu-evaluation)
+A separate CPU evaluation of the best checkpoint read **485 of all 500 synthetic crops correctly (97.00%)**, with **0.43% character error rate** and **1.96% word error rate**. The grapheme category accounted for 5 of the 15 line mismatches. [Full-split results by category](docs/recognition-results.md#full-split-cpu-evaluation)
 
 ## Contents
 
@@ -47,6 +47,8 @@ This project takes an already cropped line as input and produces a transcript. T
 ---
 config:
   htmlLabels: false
+  flowchart:
+    diagramPadding: 16
 ---
 flowchart TB
     gen["Synthetic_data"] --> ds["`Line crops, labels
@@ -141,16 +143,20 @@ Use `--deep` with the data checker to decode every image when investigating dama
 ---
 config:
   htmlLabels: false
+  flowchart:
+    diagramPadding: 16
+    nodeSpacing: 24
+    rankSpacing: 32
 ---
 flowchart TB
-    data["Crops and labels"] --> check["`Validate labels
+    data["`Crops, labels
+    and dictionary`"] --> check["`Validate labels
     and manifest`"]
-    dict["Character dictionary"] --> check
-    check --> train["Train on line crops"]
+    check --> train["`Fine-tune prior
+    recognizer`"]
     config["`Master config
     and REC template`"] --> render["Render run config"]
     render --> train
-    weights["Previous best weights"] --> train
     train --> evalset["`Validate every
     500 steps`"]
     evalset --> best["`Best accuracy
@@ -222,11 +228,11 @@ $run = (Resolve-Path '.\source\models\rec_mixed_v1_best').Path
 & $py "$tools\export_model.py" -c "$run\rendered_config.yml" -o "Global.checkpoints=$run\best_accuracy" "Global.save_inference_dir=$run\inference"
 ```
 
-These entry points are included in the checkout. The reported accuracy comes from in-training validation. A standalone export and deployment latency benchmark for this checkpoint have not been verified. [Evaluation tool](source/service/PaddleOCR/tools/eval.py) · [Export tool](source/service/PaddleOCR/tools/export_model.py)
+The headline accuracy comes from in-training validation. The results report includes the separate full-split CPU check. Standalone export and deployment latency for this checkpoint are unverified. [Evaluation tool](source/service/PaddleOCR/tools/eval.py) · [Export tool](source/service/PaddleOCR/tools/export_model.py)
 
 ## Performance
 
-From training step 10 to step 9,500, **6 h 56 min 01 s** elapsed on the RTX 3060 Ti. The average logged batch took **2.60 s**, including **2.19 s in the data reader**. Training throughput across those logging windows was **13.31 crops/s**. At the best checkpoint, Paddle reported 625.76 crops/s in batched validation. These figures cover different workloads. [Timing method, memory, and model measurements](docs/recognition-results.md#performance-on-the-training-workstation)
+From step 10 to step 78,500, training took **42 h 41 min** on the RTX 3060 Ti. The average logged batch took **1.94 s**, including **1.57 s in the data reader**. Training throughput averaged **17.86 crops/s**. At the best checkpoint, Paddle reported **632.30 crops/s** in batched validation. [Timing method, memory, and model measurements](docs/recognition-results.md#performance-on-the-training-workstation)
 
 ## Limitations and next experiments
 
