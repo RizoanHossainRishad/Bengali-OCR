@@ -1,10 +1,18 @@
 # Bengali and English text recognition with PaddleOCR
 
-Fine-tune a PP-OCRv5 mobile recognizer on cropped Bengali, English, and mixed-script text lines. This repository contains the Windows training launcher, dataset checks, configuration, and checkpoint tooling. The current run starts from a previously trained Bengali–English recognizer on a single RTX 3060 Ti (8 GB).
+Fine-tune a PP-OCRv5 mobile recognizer on cropped Bengali, English, and mixed-script text lines. This repository contains the Windows training launcher, dataset checks, configuration, and checkpoint tooling. The recorded run fine-tuned a previously trained Bengali–English recognizer on a single RTX 3060 Ti (8 GB).
 
-**Best recorded synthetic validation accuracy is 97.54%** (437 of 448 scored lines, ordinary spaces ignored), reached at step 70,500 in epoch 13. At the December 24, 2026 snapshot, training had completed 13 of 50 epochs and reached step 78,790 in epoch 14. Real-document accuracy has not been measured for this checkpoint. [Validation curve, examples, and run evidence](docs/recognition-results.md)
+Training stopped on December 24, 2026, after **14 completed epochs**. The final logged step was **82,320** in epoch 15. The selected weights are `source/models/rec_mixed_v1_best/best_accuracy.pdparams`, saved at step 70,500 in epoch 13.
 
 ## Results at a glance
+
+| Synthetic validation | Step | Correct / scored | Line accuracy |
+|---|---:|---:|---:|
+| Best trainer evaluation | 70,500 | 437 / 448 | **97.54%** |
+| Final trainer evaluation | 82,000 | 436 / 448 | 97.32% |
+| Full-split CPU evaluation of the best checkpoint | 70,500 | 485 / 500 | **97.00%** |
+
+The CPU evaluation also measured **0.43% character error rate (CER)** and **1.96% word error rate (WER)**. Line accuracy ignores ordinary spaces. The Windows trainer scored 448 of the 500 validation crops per evaluation. Real-document accuracy remains unmeasured. [Full results and scoring method](docs/recognition-results.md)
 
 | Validation crop | Ground truth | Recognizer output |
 |---|---|---|
@@ -12,18 +20,16 @@ Fine-tune a PP-OCRv5 mobile recognizer on cropped Bengali, English, and mixed-sc
 | ![Printed Bengali decimal](docs/assets/val_0000012.png) | `৩২.১০৫` | `৩২.১০৫` |
 | ![Printed Bengali conjunct](docs/assets/val_0000032.png) | `র্হ` | `র্হ` |
 
-The step-70,500 checkpoint reads all three crops shown here. The earlier step-9,500 checkpoint read the conjunct `র্হ` as `ই`. The trainer scored **86.61% at step 500** and **95.31% at step 78,500**, the latest evaluation in this snapshot. Its Windows loop scored 448 of 500 crops per evaluation. [Validation history and scoring method](docs/recognition-results.md)
+The selected checkpoint reads all three crops shown here. The earlier step-9,500 checkpoint read the conjunct `র্হ` as `ই`.
 
 <details>
-<summary>Training loss and synthetic validation accuracy through step 78,500</summary>
+<summary>Training loss and all 164 validation checks through step 82,000</summary>
 
 ![Training loss averaged in 500-step windows](docs/assets/rec-training.png)
 
 ![Validation accuracy measured every 500 steps](docs/assets/rec-validation.png)
 
 </details>
-
-A separate CPU evaluation of the best checkpoint read **485 of all 500 synthetic crops correctly (97.00%)**, with **0.43% character error rate** and **1.96% word error rate**. The grapheme category accounted for 5 of the 15 line mismatches. [Full-split results by category](docs/recognition-results.md#full-split-cpu-evaluation)
 
 ## Contents
 
@@ -84,8 +90,8 @@ Run the following in PowerShell from the repository root. For a fresh checkout, 
 $env:PYTHONUTF8 = '1'
 $py = '.\.venv\Scripts\python.exe'
 & $py -m source.service.check_data --stage rec --no-image-check
-& $py -m source.service.train --stage rec --run-name rec_mixed_v1_best --dry-run
-& $py -m source.service.train --stage rec --run-name rec_mixed_v1_best
+& $py -m source.service.train --stage rec --run-name rec_mixed_v1_ft --dry-run
+& $py -m source.service.train --stage rec --run-name rec_mixed_v1_ft
 ```
 
 The first command validates the labels, character coverage, sequence limits, split overlap, and manifest. Omit `--no-image-check` to check the referenced images as well. The dry run writes the effective settings to `source/models/<run>/rendered_config.yml`. Check the printed input warnings before launching. The full command starts **recognition only**.
@@ -177,10 +183,10 @@ For the separate feature-extraction and decoding paths, see the [model diagram](
 
 Edit [cfg_train.yml](source/config/cfg_train.yml). The launcher applies its `rec` section over the structural template, then applies CLI overrides. The generated `rendered_config.yml` records the settings used by the run.
 
-| Setting | Current recognition run |
+| Setting | Recorded recognition run |
 |---|---|
 | Initialization | `rec.pretrained: source/models/rec/best_accuracy`, fresh optimizer |
-| Schedule | 50 epochs, Adam, cosine learning rate, peak `0.0001`, 2 warmup epochs |
+| Schedule | 50 configured epochs, Adam, cosine learning rate, peak `0.0001`, 2 warmup epochs |
 | GPU and precision | GPU 0, automatic mixed precision O2, dynamic loss scaling |
 | Training batch | Base 48. At heights 32 / 48 / 64 px the sampler uses 48 / 32 / 24 crops per step |
 | Validation batch | 64, fixed 48 × 320 input |
@@ -206,7 +212,7 @@ Get-Content '.\source\models\rec_mixed_v1_best\train.log' -Tail 12 -Wait
 | `latest.*` and `iter_epoch_<N>.*` | Resume at the last saved epoch or retain a numbered snapshot. Keep the `.pdparams`, `.pdopt`, and `.states` files together |
 | `wandb/` | Local W&B run records when logging is enabled |
 
-To continue an **interrupted** run once `latest.*` exists:
+For the recorded run, `latest.*` and `iter_epoch_14.*` hold the epoch 14 training state. If you resume it, training restarts at epoch 15 from that saved state:
 
 ```powershell
 .\.venv\Scripts\python.exe -m source.service.train --stage rec --run-name rec_mixed_v1_best --resume
@@ -232,7 +238,7 @@ The headline accuracy comes from in-training validation. The results report incl
 
 ## Performance
 
-From step 10 to step 78,500, training took **42 h 41 min** on the RTX 3060 Ti. The average logged batch took **1.94 s**, including **1.57 s in the data reader**. Training throughput averaged **17.86 crops/s**. At the best checkpoint, Paddle reported **632.30 crops/s** in batched validation. [Timing method, memory, and model measurements](docs/recognition-results.md#performance-on-the-training-workstation)
+From the first logged step to the last, training took **44 h 50 min** on the RTX 3060 Ti. The average logged batch took **1.94 s**, including **1.58 s in the data reader**. Training throughput averaged **17.84 crops/s**. At the best checkpoint, Paddle reported **632.30 crops/s** in batched validation. [Timing method, memory, and model measurements](docs/recognition-results.md#performance-on-the-training-workstation)
 
 ## Limitations and next experiments
 

@@ -1,10 +1,10 @@
 # Recognition results for `rec_mixed_v1_best`
 
-**Best synthetic validation accuracy through step 78,500 was 97.54%** (437/448). The checkpoint at step 70,500 in epoch 13 had normalized edit similarity **0.99734**. This snapshot covers 157 evaluations from December 22–24, 2026. The run had completed 13 of 50 epochs and was at step 78,790 in epoch 14 at 15:09 Dhaka time on December 24. [Run commands and configuration](../README.md#training-configuration)
+**Best synthetic validation accuracy was 97.54%** (437/448). The selected step-70,500 checkpoint in epoch 13 had normalized edit similarity **0.99734**. This report covers all 164 evaluations from December 22–24, 2026. The run was stopped after 14 of 50 configured epochs. Its final logged step was 82,320 in epoch 15 at 17:10:42 Dhaka time on December 24. [Run commands and configuration](../README.md#training-configuration)
 
 ## Validation history
 
-![Line chart of all 157 validation checks, marking the peak of 97.54 percent at step 70,500.](assets/rec-validation.png)
+![Line chart of all 164 validation checks, marking the peak of 97.54 percent at step 70,500 and ending at 97.32 percent at step 82,000.](assets/rec-validation.png)
 
 | Training step | Epoch | Correct / scored | Accuracy | Normalized edit similarity |
 |---:|---:|---:|---:|---:|
@@ -15,13 +15,14 @@
 | 25,000 | 5 | 418 / 448 | 93.30% | 0.99342 |
 | 52,000 | 10 | 434 / 448 | 96.88% | 0.99676 |
 | **70,500** | **13** | **437 / 448** | **97.54%** | **0.99734** |
-| 78,500 | 14 | 427 / 448 | 95.31% | 0.99562 |
+| 80,500 | 14 | 434 / 448 | 96.88% | 0.99539 |
+| 82,000 | 15 | 436 / 448 | 97.32% | 0.99730 |
 
 The [full measurement table](assets/rec-validation.csv) contains the raw `acc`, `norm_edit_dis`, and `fps` from each `cur metric` log line, paired with the preceding training step. Use the maximum `acc` for checkpoint selection. The best accuracy and best edit similarity can occur at different steps.
 
-![Mean logged training loss in 500-step windows, from 4.38 in the first window to 1.82 in the last.](assets/rec-training.png)
+![Mean logged training loss in 500-step windows, from 4.38 in the first window to 1.75 in the last complete window.](assets/rec-training.png)
 
-Each point on the training plot averages 50 consecutive log entries, one every 10 steps. Logged training accuracy on augmented crops averaged 70.83% in the first window and 88.25% in the last. The validation plot shows individual evaluations on a fixed split. Both plots use measurements from `train.log`. [Training curve data](assets/rec-training.csv)
+Each point on the training plot averages 50 consecutive log entries, one every 10 steps. Logged training accuracy on augmented crops averaged 70.83% in the first window and 88.48% in the last complete window. The plots end at step 82,000. The remaining 320 logged steps form a partial training window, with no additional validation check. Both plots use measurements from `train.log`. [Training curve data](assets/rec-training.csv)
 
 ### What the score covers
 
@@ -69,23 +70,23 @@ The step-9,500 checkpoint read the third crop as `ই`. The step-70,500 checkpoi
 | Validation throughput reported by Paddle | 632.30 crops/s |
 | Saved recognizer weights | 34,977,355 bytes (33.36 MiB) |
 
-Training throughput varies with loader time and image scale. Validation FPS is the bundled evaluator's timed batch throughput. It excludes data loading and cannot be used as an end-to-end page latency measurement. Total 50-epoch duration was **not measured** at this snapshot.
+Training throughput varies with loader time and image scale. Validation FPS measures the evaluator's batched recognition and excludes data loading.
 
 ### Run-wide timing and model size
 
 | Measurement | Recorded value and scope |
 |---|---|
-| Elapsed training time | 42 h 41 min 23 s from step 10 to step 78,500. The first numbered checkpoint was saved after about 4 h 8 min. |
-| Mean step time | 1.94 s per logged batch over 7,850 reporting windows. Wall-clock time gives 1.96 s per step including validation and checkpoint overhead. |
-| Data-reader share | 1.57 s per batch on average, about 81% of logged batch time. These counters include disk reads, augmentation, and worker waits. |
-| Average training throughput | 17.86 crops/s across logging windows, computed as the sum of reported average batch sizes divided by the sum of average batch times. |
+| Elapsed training time | 44 h 49 min 46 s from step 10 to the final logged step, 82,320. |
+| Mean step time | 1.94 s per logged batch over 8,232 reporting windows. Wall-clock time gives 1.96 s per step including validation and checkpoint overhead. |
+| Data-reader share | 1.58 s per batch on average, about 81% of logged batch time. These counters include disk reads, augmentation, and worker waits. |
+| Average training throughput | 17.84 crops/s across logging windows, computed as the sum of reported average batch sizes divided by the sum of average batch times. |
 | Parameter count | 15,364,898 parameter elements in the configured training network, including both heads. Of these, 15,294,674 had gradients enabled. Counted directly with `model.parameters()` after sizing heads from the run dictionary. Exported graph parameter count: **Not measured**. |
 | Environment | Windows 11, Python 3.12.3, PaddlePaddle GPU 3.2.0, CUDA 12.6 runtime, RTX 3060 Ti 8 GB. The CPU check used an AMD Ryzen 5 5600. |
-| Deployment | Exported-model latency and end-to-end page throughput were unmeasured at this snapshot. |
+| Deployment | Exported-model latency and end-to-end page throughput remain unmeasured. |
 
-## Verify the snapshot
+## Verify the recorded run
 
-Start with the [dataset setup and evaluation commands](../README.md#quick-start). Use the same ordered labels, dictionary, checkpoint, validation batch size of 64, and Windows evaluation loop. The live `best_accuracy.pdparams` may advance. Match its hash before comparing predictions against this snapshot.
+Start with the [dataset setup and evaluation commands](../README.md#quick-start). To compare against the reported trainer accuracy, use the same ordered labels, dictionary, best checkpoint, validation batch size of 64, and Windows evaluation loop. The last epoch checkpoint is separate from the selected weights. It holds the resumable state from the end of epoch 14 at step 80,794.
 
 | File used | SHA-256 |
 |---|---|
@@ -94,6 +95,7 @@ Start with the [dataset setup and evaluation commands](../README.md#quick-start)
 | Trainer `source/data/rec_dict.txt` | `2d73474b75b850212e265c88c12cfb50c31f24a2b5c72bbf1c2a1529023aaab4` |
 | Starting weights `source/models/rec/best_accuracy.pdparams` | `270e897e1ba619f743bbc296b5c6a45c388615bee1eff59cfba76a82300c947df` |
 | Step-70,500 `best_accuracy.pdparams` | `4c94db462cce075ea5159a8c9e76d272e122f16dbd91005556cbc6871df5c21d` |
+| Epoch 14 `iter_epoch_14.pdparams` and `latest.pdparams` | `a562937fcbac4a85b27e68667aafc5e550dff22d9f21262fccb78e4b987885696` |
 
 From the repository root, inspect the metrics and fingerprint the weights:
 
