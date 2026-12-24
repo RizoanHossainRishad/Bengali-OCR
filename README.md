@@ -36,7 +36,7 @@ The selected checkpoint reads all three crops shown here. The earlier step-9,500
 | | |
 |---|---|
 | **Understand the project** | [Results at a glance](#results-at-a-glance) · [Purpose and scope](#purpose-and-scope) · [Project ecosystem](#project-ecosystem) · [Technology stack](#technology-stack) |
-| **Run it** | [Quick start](#quick-start) · [Install on Windows](#install-the-windows-environment) · [Supply local inputs](#supply-the-local-inputs) · [Dataset and labels](#dataset-and-label-contract) |
+| **Run it** | [Quick start](#quick-start) · [Install on Windows](#install-the-windows-environment) · [Supply local inputs](#supply-the-local-inputs) · [Dataset and labels](#dataset-and-label-contract) · [Local OCR tester](#run-the-local-ocr-tester) |
 | **Follow the implementation** | [Training pipeline](#recognition-pipeline) · [Dataset validation](docs/recognition-design.md#prepare-and-validate-a-line) · [Model architecture](docs/recognition-design.md#model-architecture) · [Inference pipeline](docs/recognition-design.md#inference-on-a-line-crop) |
 | **Operate and assess** | [Configuration](#training-configuration) · [Monitor and resume](#monitor-and-resume) · [Evaluate and export](#evaluate-and-export) · [Performance](#performance) · [Limitations and next experiments](#limitations-and-next-experiments) · [Troubleshooting](#troubleshooting) |
 | **Maintain it** | [Repository and contributions](#repository-and-contributions) · [Author, contact and license](#author-contact-and-license) |
@@ -45,7 +45,7 @@ The selected checkpoint reads all three crops shown here. The earlier step-9,500
 
 A printed Bengali conjunct can occupy one visual cluster while its transcript contains several Unicode code points. A mixed-script line adds a second alphabet, and many lines include digits or punctuation from either script. A usable recognizer must read these sequences while preserving the dictionary mapping learned by its starting checkpoint.
 
-This project takes an already cropped line as input and produces a transcript. The preflight catches unusable labels before training. The launcher fine-tunes an existing bilingual checkpoint and saves the effective configuration. Validation ties each score to the data and weights that produced it. Page segmentation, reading order, and synthetic image generation are separate responsibilities.
+The recognizer takes a cropped line as input and produces a transcript. The preflight catches unusable labels before training. The launcher fine-tunes an existing bilingual checkpoint and saves the effective configuration. Validation ties each score to the data and weights that produced it. The local OCR tester can also process a page using a separate pretrained detector.
 
 ## Project ecosystem
 
@@ -79,6 +79,7 @@ The two projects exchange files on disk. No generator process needs to run durin
 |---|---|
 | Training and checkpoint tooling | Python 3.12.3, PaddlePaddle GPU 3.2.0, bundled PaddleOCR 3.7.0 |
 | Recognition and image processing | PP-OCRv5 mobile, OpenCV, NumPy |
+| Local OCR tester | FastAPI, Streamlit |
 | Configuration and experiment records | YAML, local Paddle logs, optional Weights & Biases 0.32.0 |
 | Training workstation | Windows 11, RTX 3060 Ti with 8 GB VRAM, CUDA 12.6 runtime |
 
@@ -236,6 +237,26 @@ $run = (Resolve-Path '.\source\models\rec_mixed_v1_best').Path
 
 The headline accuracy comes from in-training validation. The results report includes the separate full-split CPU check. Standalone export and deployment latency for this checkpoint are unverified. [Evaluation tool](source/service/PaddleOCR/tools/eval.py) · [Export tool](source/service/PaddleOCR/tools/export_model.py)
 
+## Run the local OCR tester
+
+Open two PowerShell terminals at the repository root. Start the FastAPI backend in the first terminal. It listens at `http://127.0.0.1:8000`.
+
+```powershell
+$env:PYTHONUTF8 = '1'
+.\.venv\Scripts\python.exe -m source.adapters.api.main
+```
+
+Start Streamlit in the second terminal and open [the local OCR tester](http://127.0.0.1:8501).
+
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run source\pages\model_test.py --server.address 127.0.0.1 --server.port 8501
+```
+
+- **Single line (recognize only)** accepts a cropped text line. Select `custom:rec_mixed_v1_best` to use the checkpoint with the highest recorded validation accuracy.
+- **Full page (detect + recognize)** also needs a local detector. The API discovers exported detectors under `source/models/pretrained/`, such as `PP-OCRv5_server_det_infer/` or `PP-OCRv5_mobile_det_infer/`. Click **Refresh model list** after adding a detector.
+
+On first use of a training checkpoint, the API exports it to `reports/api_model_cache/`. The configured weights, training config, and matching dictionary must exist locally. [Model registry and paths](source/adapters/api/engine.py)
+
 ## Performance
 
 From the first logged step to the last, training took **44 h 50 min** on the RTX 3060 Ti. The average logged batch took **1.94 s**, including **1.58 s in the data reader**. Training throughput averaged **17.84 crops/s**. At the best checkpoint, Paddle reported **632.30 crops/s** in batched validation. [Timing method, memory, and model measurements](docs/recognition-results.md#performance-on-the-training-workstation)
@@ -266,6 +287,7 @@ From the first logged step to the last, training took **44 h 50 min** on the RTX
 | [source/config](source/config) | Master config and structural REC/DET templates |
 | [source/service](source/service) | Training, dataset validation, preflight and batch-size probe entry points |
 | [source/service/PaddleOCR](source/service/PaddleOCR) | Trimmed PaddleOCR v3.7.0 engine and upstream tools |
+| [source/adapters/api](source/adapters/api) and [source/pages/model_test.py](source/pages/model_test.py) | FastAPI backend and Streamlit OCR tester |
 | [source/utils](source/utils) and [source/constants](source/constants) | Config rendering, label normalization, shared limits, and self-tests |
 | `source/data/` and `source/models/` | Local training inputs and per-run outputs |
 | [docs](docs) | Recorded validation results and supporting assets |
